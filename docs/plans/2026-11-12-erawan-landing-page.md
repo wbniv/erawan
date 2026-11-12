@@ -1,7 +1,7 @@
 ---
 title: "Erawan landing page: recognizable jobs, visible results"
 date: 2026-11-12
-status: Published at indri.studio/apps/erawan/ (12 November 2026); site-matched palette, capability pills and Source link revised the same day
+status: Superseded on the live page by the v2 plan on 12 November 2026 (indri.studio v0.1.290); this plan records v1 as published
 ---
 
 # Erawan landing page
@@ -124,6 +124,8 @@ The preview below shows the opening and the beginning of the workflow examples. 
 <a href="2026-11-12-erawan-landing-page/mobile.svg"><img src="2026-11-12-erawan-landing-page/mobile-opening.svg" width="180" alt="Mobile opening: concise hero, gradient excerpt, and early workflow choices. Open the linked SVG for the entire design."></a>
 
 ## As published — 12 November 2026
+
+> **Superseded.** Will chose the [v2 plan](2026-11-12-erawan-landing-page-visual-plan-v2.md) to replace this page; it went live as indri.studio `v0.1.290`. The captures below show v1 as it stood at `v0.1.288`.
 
 Full-page captures of the live page at [indri.studio/apps/erawan/](https://indri.studio/apps/erawan/), taken after the site-matched palette, capability pills and Source link shipped (indri.studio `v0.1.288`). They include the studio header above the Erawan header. Captured with reduced motion on, so the header logo animation is still.
 
