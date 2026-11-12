@@ -1087,6 +1087,7 @@ elif rest[0] == 'lsf':
                      'https://console.cloud.google.com/projectcreate',
                      'billing account, organization or parent resource',
                      'console stays on its previous project', 'pick "erawan-backup"',
+                     'Click "Enable"', 'skip the "Create\n     credentials" button',
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
                      'App name "Erawan backup"', 'audience "External"',
                      'https://www.googleapis.com/auth/drive.readonly',

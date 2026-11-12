@@ -45,6 +45,8 @@ def steps(scope=SCOPE, shared_allowed=True):
         '     the top left and pick "erawan-backup" before going on.',
         '  2. With "erawan-backup" showing at the top left, enable the Google Drive API:',
         f'       {CONSOLE}/apis/library/drive.googleapis.com',
+        '     Click "Enable". When the status reads "Enabled", skip the "Create',
+        '     credentials" button it offers and go to step 3.',
         '  3. Set up the consent screen: click "Get started" at',
         f'       {CONSOLE}/auth/overview',
         '     App name "Erawan backup"; support email: your own; audience "External";',
