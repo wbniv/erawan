@@ -742,18 +742,14 @@ with open(os.environ['FAKE_RCLONE_LOG'], 'a') as log:
     log.write(json.dumps(argv) + '\\n')
 config = argv[argv.index('--config') + 1]
 rest = argv[argv.index('--config') + 2:]
-if rest[:2] == ['config', 'create']:
+if rest[:2] == ['config', 'update']:
     if os.environ.get('FAKE_RCLONE_FAIL'):
         sys.stderr.write('Failed to configure token: access_denied\\n')
         sys.exit(1)
     name = rest[2]
-    options = dict(zip(rest[4::2], rest[5::2]))
     parser = configparser.ConfigParser(interpolation=None)
-    parser[name] = {'type': 'drive', 'scope': options['scope'],
-                    'token': '{"access_token":"PRIVATE"}'}
-    for key in ('team_drive', 'root_folder_id', 'client_id'):
-        if key in options:
-            parser[name][key] = options[key]
+    parser.read(config)
+    parser[name]['token'] = '{"access_token":"PRIVATE"}'
     with open(config, 'w') as output:
         parser.write(output)
 elif rest[0] == 'lsf':
@@ -804,10 +800,10 @@ elif rest[0] == 'lsf':
         self.assertIn('root_folder_id = FOLDER', saved)
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertNotIn('PRIVATE', out + err)
-        create = self.calls()[0]
-        self.assertNotIn(str(self.config), create)  # sign-in happens in a scratch config
-        self.assertEqual(create[create.index('create'):create.index('create') + 5],
-                         ['create', 'gdrive', 'drive', 'scope', 'drive.readonly'])
+        sign_in = self.calls()[0]
+        self.assertNotIn(str(self.config), sign_in)  # sign-in happens in a scratch config
+        self.assertEqual(sign_in[sign_in.index('config'):],
+                         ['config', 'update', 'gdrive', 'scope', 'drive.readonly'])
 
     def test_an_existing_name_is_refused_without_calling_rclone(self):
         self.config.write_text('[gdrive]\ntype = drive\n')
@@ -840,23 +836,36 @@ elif rest[0] == 'lsf':
         code, out, err = self.run_command('--name', 'gdrive', '--no-browser', hidden=[token])
         self.assertEqual(code, 0, err)
         self.assertIn('rclone authorize "drive" --drive-scope drive.readonly', out)
-        create = self.calls()[0]
-        self.assertEqual(create[create.index('config_token') + 1], token)
+        # The token is written to the private config and never passed as an argument.
+        self.assertEqual([call[2] for call in self.calls()], ['lsf'])
+        self.assertNotIn('PRIVATE', json.dumps(self.calls()))
         self.assertNotIn('PRIVATE', out)
+        self.assertIn('"access_token":"PRIVATE"', self.config.read_text())
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
+    def test_the_client_secret_never_reaches_rclone_arguments(self):
+        code, out, err = self.run_command('--name', 'gdrive', '--client-id', 'my-client',
+                                          hidden=['TOPSECRET'])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('TOPSECRET', json.dumps(self.calls()))
+        self.assertNotIn('TOPSECRET', out + err)
+        saved = self.config.read_text()
+        self.assertIn('client_id = my-client', saved)
+        self.assertIn('client_secret = TOPSECRET', saved)
+
+    def test_no_browser_with_a_client_id_keeps_both_secrets_out_of_arguments(self):
+        token = '{"access_token":"PRIVATE"}'
+        code, out, err = self.run_command('--name', 'gdrive', '--client-id', 'my-client',
+                                          '--no-browser', hidden=['TOPSECRET', token])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('TOPSECRET', json.dumps(self.calls()) + out + err)
+        self.assertNotIn('PRIVATE', json.dumps(self.calls()) + out + err)
+        self.assertIn('RCLONE_DRIVE_CLIENT_SECRET', out)
 
     def test_no_browser_rejects_text_that_is_not_a_token(self):
         with self.assertRaisesRegex(SystemExit, 'not the token JSON'):
             self.run_command('--name', 'gdrive', '--no-browser', hidden=['hello'])
         self.assertFalse(self.config.exists())
-
-    def test_own_client_prompts_for_the_secret_and_passes_both(self):
-        code, _, err = self.run_command('--name', 'gdrive', '--client-id', 'MINE.apps',
-                                        hidden=['CLIENT-SECRET'])
-        self.assertEqual(code, 0, err)
-        self.assertIn('client_id = MINE.apps', self.config.read_text())
-        self.assertNotIn('CLIENT-SECRET', self.config.read_text() + err)
-        create = self.calls()[0]
-        self.assertEqual(create[create.index('client_secret') + 1], 'CLIENT-SECRET')
 
     def test_invalid_names_and_help(self):
         with self.assertRaises(SystemExit) as caught, redirect_stderr(io.StringIO()):

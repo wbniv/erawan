@@ -184,7 +184,7 @@ Commands each step runs:
 
 | Step | Command |
 |---|---|
-| Create a writable remote | `rclone config create NAME drive scope drive.file` |
+| Create a writable remote | write the section to a private scratch config, then `rclone config update NAME scope drive.file` |
 | Read or create the folder and its ID | `rclone mkdir REMOTE:PATH`, then `rclone lsjson --stat REMOTE:PATH` |
 | Free space | `rclone about --json REMOTE:` |
 | Duplicate listing | `rclone lsjson --recursive --files-only REMOTE:PATH` |

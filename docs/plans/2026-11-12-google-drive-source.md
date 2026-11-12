@@ -38,7 +38,7 @@ It records these facts, and each one names the design decision that depends on i
 | M‑2 | For two same-named files in one folder, does `lsjson` print two rows with the same `Path`? | How G‑2 finds duplicates |
 | M‑3 | Does `rclone lsjson --stat REMOTE:PATH` print the folder's `ID`, including for the remote root? | The G‑3 folder binding |
 | M‑4 | Does `--drive-skip-shortcuts` remove shortcuts from both `lsjson` and `copy`? | G‑4 |
-| M‑5 | Does `rclone config create NAME drive scope drive.readonly` run the browser sign-in, and does `config_token` accept the output of `rclone authorize`? | Phase 2 setup command |
+| M‑5 | Does `rclone config update NAME scope drive.readonly`, run on a prepared section, complete the browser sign-in, and does a token pasted from `rclone authorize` work when written straight into the config? | Phase 2 setup command |
 | M‑6 | Do two exports of one unchanged Google Doc differ byte for byte? | Whether Phase 3 exports can ever be verified |
 | M‑7 | With a `drive.readonly` token, does a write attempt (`rclone touch`) fail? | The read-only claim shown to the user |
 
@@ -138,7 +138,7 @@ sequenceDiagram
     participant R as rclone
     participant G as Google Drive
     U->>E: erawan drive configure --name gdrive
-    E->>R: config create gdrive drive scope drive.readonly
+    E->>R: config update gdrive scope drive.readonly (scratch config)
     R->>G: browser sign-in
     G-->>R: read-only token
     E->>R: lsf gdrive: --max-depth 1
@@ -165,7 +165,7 @@ Commands each step runs:
 
 | Step | Command |
 |---|---|
-| Create the remote | `rclone config create NAME drive scope drive.readonly` |
+| Create the remote | write the section to a private scratch config, then `rclone config update NAME scope drive.readonly` |
 | Sign in without a browser | `rclone authorize "drive" --drive-scope drive.readonly` on another machine |
 | Read the folder ID | `rclone lsjson --stat REMOTE:PATH` |
 | Inventory | `rclone lsjson --recursive --links --drive-skip-shortcuts REMOTE:PATH` |
@@ -196,7 +196,7 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | M‑2: duplicate names come back as repeated `Path` rows | `GoogleDriveSource.admit`, `bin/remote_source.py` |
 | M‑3: `lsjson --stat` returns the folder `ID`, including for the root | `drive_folder_id`, `bin/locations.py` |
 | M‑4: `--drive-skip-shortcuts` hides shortcuts from listing, copy and check | `GoogleDriveSource.SKIP_SHORTCUTS` |
-| M‑5: `config create … scope drive.readonly` runs the sign-in and accepts `config_token` | `create_command`, `bin/configure_drive.py` |
+| M‑5: `config update NAME scope drive.readonly` on a prepared section completes the browser sign-in | `sign_in_command`, `bin/configure_drive.py` |
 | M‑6: two exports of one document differ byte for byte | `EXPORT_NOTE`, `bin/backup.py` |
 | M‑7: a `drive.readonly` token cannot write | only in the live test |
 | `--drive-export-formats docx,xlsx,pptx` keeps listed names equal to copied names | `GoogleDriveSource.EXPORT_FORMATS` |
@@ -207,7 +207,7 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 - This plan's verification steps and resume diagram used `erawan backup run --job NAME` alone. The runner rejects that (`Provide SOURCE DEST or both --source and --dest`), so a resume repeats the same `SOURCE DEST`. The steps and diagram now say so.
 - `erawan drive configure` signs in against a scratch rclone config and merges the remote into the real one only after a listing works. That is how a failed sign-in leaves nothing behind.
 - The shortcut flag is not passed by `directories browse` or the size scan, only by backup jobs. Adding it changed command lines that existing tests pin.
-- With `--client-id` or `--no-browser`, the client secret and the token reach rclone as command-line arguments, so other local users can see them while rclone runs. This is a known weakness, tracked in `TODO.md`.
+- ~~With `--client-id` or `--no-browser`, the client secret and the token reach rclone as command-line arguments, so other local users can see them while rclone runs.~~ Fixed 2026‑11‑12: the command writes them into its private scratch config and runs `rclone config update NAME scope drive.readonly` to sign in, so no secret is an argument. With a pasted token rclone's sign-in is not run at all, which removes the `config_token` half of M‑5. Measured offline on rclone 1.75.1: `config update` on a section with no token enters the sign-in steps and keeps the section's `client_secret`.
 - An exported Google Drawing, or any document with no `docx`, `xlsx` or `pptx` form, is untested.
 
 ## Out of scope

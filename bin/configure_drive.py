@@ -21,29 +21,46 @@ def authorize_command(client_id):
     """The command that signs in on a machine with a browser, for --no-browser."""
     command = f'rclone authorize "drive" --drive-scope {SCOPE}'
     if client_id:
-        command += f' --drive-client-id {client_id} --drive-client-secret SECRET'
+        # The secret goes in through the environment, never as an argument.
+        command = ('read -rs RCLONE_DRIVE_CLIENT_SECRET && export RCLONE_DRIVE_CLIENT_SECRET\n'
+                   f'    {command} --drive-client-id {client_id}')
     return command
 
 
-def create_command(config, name, args, token=None, secret=None):
-    """``rclone config create`` for a read-only Drive remote.
+def write_scratch(config, name, args, token=None, secret=None):
+    """Write the remote's section, secrets included, into a private scratch config.
 
-    Plan M-5 (unmeasured): without ``config_token`` rclone runs its browser
-    sign-in, and ``config_token`` accepts the JSON ``rclone authorize`` prints.
-    The client secret and token reach rclone on its command line, so they are
-    visible to other local users for as long as it runs.
+    The client secret and the token are written to this mode 0600 file and never
+    passed to rclone as arguments, where ``ps`` would show them to other local
+    users. With a token the section is already complete and rclone's sign-in is
+    not run at all.
     """
-    command = ['rclone', '--config', str(config), 'config', 'create', name, 'drive',
-               'scope', SCOPE]
+    section = {'type': 'drive', 'scope': SCOPE}
     if args.shared_drive:
-        command += ['team_drive', args.shared_drive]
+        section['team_drive'] = args.shared_drive
     if args.root_folder_id:
-        command += ['root_folder_id', args.root_folder_id]
+        section['root_folder_id'] = args.root_folder_id
     if args.client_id:
-        command += ['client_id', args.client_id, 'client_secret', secret]
+        section['client_id'] = args.client_id
+        section['client_secret'] = secret
     if token:
-        command += ['config_token', token]
-    return command
+        section['token'] = token
+    parser = configparser.ConfigParser(interpolation=None)
+    parser[name] = section
+    fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w') as output:
+        parser.write(output)
+
+
+def sign_in_command(config, name):
+    """``rclone config update`` on the scratch remote, which runs the browser sign-in.
+
+    Measured offline on rclone 1.75.1: for a section that has no token, this
+    enters the same sign-in steps as ``config create`` and keeps the section's
+    client_id and client_secret. Plan M-5 (unmeasured): the sign-in itself. The
+    only arguments are the nonsecret remote name and scope.
+    """
+    return ['rclone', '--config', str(config), 'config', 'update', name, 'scope', SCOPE]
 
 
 def run_rclone(command):
@@ -138,7 +155,9 @@ def main():
     # Sign in against a scratch config so a failed attempt leaves the real one untouched.
     with tempfile.TemporaryDirectory(prefix='erawan-drive-') as scratch:
         scratch_config = Path(scratch) / 'rclone.conf'
-        code, detail = run_rclone(create_command(scratch_config, args.name, args, token, secret))
+        write_scratch(scratch_config, args.name, args, token, secret)
+        code, detail = (0, '') if token else run_rclone(
+            sign_in_command(scratch_config, args.name))
         if code or not scratch_config.exists() or not has_token(scratch_config, args.name):
             print('  ✗ Google sign-in did not finish: no token was saved.', file=sys.stderr)
             if detail:

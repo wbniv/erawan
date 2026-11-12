@@ -143,29 +143,32 @@ class DriveMeasurementTests(unittest.TestCase):
         observed('M-4 copy', {'default': sorted(default_copy), 'skip': sorted(skip_copy)})
         self.assertEqual(skip_copy, {})
 
-    def test_m5_config_token_accepts_an_authorized_token(self):
-        """M-5 (the part that needs no browser): ``config create ... config_token`` works.
+    def test_m5_a_token_written_into_the_config_works(self):
+        """M-5 (the part that needs no browser): a token written straight into a config.
 
-        The browser half is checked by running ``erawan drive configure`` once by hand.
+        ``erawan drive configure --no-browser`` writes the pasted token into its
+        private config and never passes it to rclone as an argument, so this
+        replays the remote's token the same way. The browser half is checked by
+        running ``erawan drive configure`` once by hand.
         """
         token = self.settings[REMOTE].get('token', '')
         if not token:
             self.skipTest('the remote has no OAuth token to replay')
         scratch = self.root / 'm5.conf'
-        created = subprocess.run(
-            ['rclone', '--config', str(scratch), 'config', 'create', 'm5probe', 'drive',
-             'scope', 'drive.readonly', 'config_token', token],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
-            check=False)
-        observed('M-5', f'config create exit {created.returncode}')
-        self.assertEqual(created.returncode, 0, created.stderr[-400:])
+        section = {'type': 'drive', 'scope': 'drive.readonly', 'token': token}
+        for key in ('client_id', 'client_secret', 'team_drive', 'root_folder_id'):
+            if self.settings[REMOTE].get(key):
+                section[key] = self.settings[REMOTE][key]
+        prepared = configparser.ConfigParser(interpolation=None)
+        prepared['m5probe'] = section
+        descriptor = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w') as output:
+            prepared.write(output)
         listing = subprocess.run(['rclone', '--config', str(scratch), 'lsf', 'm5probe:',
                                   '--max-depth', '1'], stdin=subprocess.DEVNULL,
                                  capture_output=True, text=True, timeout=120, check=False)
+        observed('M-5', f'listing with a written token exit {listing.returncode}')
         self.assertEqual(listing.returncode, 0, listing.stderr[-400:])
-        saved = configparser.ConfigParser(interpolation=None)
-        saved.read(scratch)
-        self.assertEqual(saved['m5probe'].get('scope'), 'drive.readonly')
 
     def test_m6_two_exports_of_an_unchanged_document(self):
         """M-6: do two exports of one unchanged Google document differ byte for byte?"""

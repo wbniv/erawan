@@ -28,7 +28,6 @@ Check conformance with `task todo:lint`.
 ## Open
 
 - [verify T4] **Google Drive as a backup source** — Phases 1 to 3 implemented and merged (`6f18ba1`) on unmeasured rclone assumptions. Verification needs a browser sign‑in to a throwaway Google account, then the plan's 11 steps. [plan](docs/plans/2026-11-12-google-drive-source.md)
-- [T3] **Keep Drive secrets off rclone's command line** — `erawan drive configure` passes the client secret and the `--no-browser` token as `rclone config create` arguments, visible to other local users while rclone runs. T3: the fix (write them into the scratch config, then `rclone config reconnect`) needs a real sign‑in to confirm. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch
@@ -44,8 +43,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
-_Nothing recorded yet. Newest first, one line each:_
-_`- [x] YYYY-MM-DD — [slug] what was done (~130 chars). See [plan](path).`_
+- ✅ 2026-11-12 — [drive-secrets] `erawan drive configure` keeps the client secret and token out of rclone's arguments. See [plan](docs/plans/2026-11-12-google-drive-source.md).
 
 
 ## Inbox — auto-captured plan deferrals
