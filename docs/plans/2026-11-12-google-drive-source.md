@@ -200,7 +200,7 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | M‑6 | **Confirmed.** Two exports of the same unchanged Doc and Sheet differ byte for byte. |
 | M‑7 | **Confirmed.** `rclone touch` failed with `insufficientPermissions`, exit code 1, and created nothing. |
 
-**Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. Making an own Google API client the expected route is tracked in `TODO.md`.
+**Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. The reason, from rclone's author on 2026‑07‑06: Google told the project it will start charging for API requests made through rclone's built-in client ID, "later in 2026, following 90 days of notice"; rclone is many hundreds of times over the free quota, so it will disable and then remove the shared ID rather than pay ([announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). Remotes with their own client ID, and service accounts, are unaffected. Making an own Google API client the expected route is tracked in `TODO.md`.
 
 **The rest of Phase 0 is still open.** It needs a browser sign-in to a throwaway Google account. The live test `tests/test_drive_live.py` exists and has never run. Each unmeasured assumption is kept in one place:
 
