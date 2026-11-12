@@ -21,7 +21,8 @@ from backup import (check_local_destination, infer_destination_mount, infer_sour
                     validate_job_arguments)
 from browser import pick_directory
 from locations import (backend_type, destination_error, drive_read_only, drive_scope,
-                       is_remote, parent as location_parent, remote_metadata)
+                       drive_shared_client, is_remote, parent as location_parent,
+                       remote_metadata, shared_client_lines)
 from remote_source import GoogleDriveSource, RemoteSource
 from remote_source import source_from_location
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
@@ -612,11 +613,19 @@ def configure_drive_remote():
         say('  ✗ Enter my-drive or shared-drive.', 'bad')
     if kind == 'shared-drive':
         command += ['--shared-drive', ask('Shared drive ID')]
-    client = ask("Own Google API client ID (Enter to use rclone's shared one)", '',
-                 required=False)
-    if client:
-        command += ['--client-id', client]
-        say('  The client secret is asked for next, with hidden input.')
+    # Own client by default: rclone's shared one stops working during 2026.
+    say("  Drive signs in through your own Google API client: rclone's shared")
+    say('  client stops working during 2026 and is heavily rate-limited.')
+    while True:
+        client = ask('Google API client (own/shared)', 'own').lower()
+        if client in ('own', 'shared'):
+            break
+        say('  ✗ Enter own or shared.', 'bad')
+    if client == 'shared':
+        command.append('--shared-client')
+    else:
+        say('  Next: reuse the client of another Drive remote, or follow the printed')
+        say('  steps to create one; the client secret is asked for with hidden input.')
     if not yes_no('Open a browser on this machine to sign in?', True):
         command.append('--no-browser')
     result = subprocess.run(command, check=False)
@@ -632,7 +641,8 @@ def choose_drive_remote():
     if not names:
         return configure_drive_remote()
     labels = ', '.join(
-        f'{name} ({"read-only" if drive_read_only(drive_scope(name)) else "can write"})'
+        f'{name} ({"read-only" if drive_read_only(drive_scope(name)) else "can write"}'
+        f'{", shared client" if drive_shared_client(name) else ""})'
         for name in names)
     say(f'  Google Drive remotes: {labels}')
     remote = ask('Configured source remote', names[0])
@@ -656,6 +666,10 @@ def confirm_drive_source(values, source):
         say(f'      erawan drive configure --name {name}-ro')
         if not yes_no(f'Continue with {name} anyway?', False):
             return False
+    if drive_shared_client(name):
+        warning, fix = shared_client_lines(name)
+        say(f'  ⚠ {warning}', 'warn')
+        say(f'    {fix}')
     # Drive calls can take half a minute each; say so instead of sitting silent.
     say('  … Reading the folder ID from Google Drive (this can take a minute)')
     identifier = source.folder_id()

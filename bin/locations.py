@@ -158,6 +158,24 @@ def drive_read_only(scope: str) -> bool:
     return bool(parts) and all(part == DRIVE_READ_ONLY_SCOPE for part in parts)
 
 
+def drive_shared_client(name: str) -> bool:
+    """True when a Drive remote signs in with rclone's shared client ID.
+
+    That client stops working during 2026 (rclone announcement, 2026-07-06). A
+    remote with its own ``client_id`` or a service account is unaffected. An
+    unreadable remote reports False: nothing is known about it.
+    """
+    fields = remote_fields(name, ('type', 'client_id', 'service_account_file',
+                                  'service_account_credentials'))
+    return fields.get('type') == DRIVE_TYPE and len(fields) == 1
+
+
+def shared_client_lines(name: str) -> list[str]:
+    """The warning for a remote on the shared client, ending with the command that fixes it."""
+    return [f"{name} uses rclone's shared Google client, which stops working during 2026.",
+            f'Switch it to your own client: erawan drive configure --name {name} --reconnect']
+
+
 def _drive_json(arguments, location):
     result = subprocess.run(['rclone', *arguments], stdin=subprocess.DEVNULL,
                             capture_output=True, timeout=120, check=False)

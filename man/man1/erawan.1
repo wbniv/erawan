@@ -185,6 +185,8 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --shared-drive " ID" ]
 .RI [ --root-folder-id " ID" ]
 .RI [ --client-id " ID" ]
+.RI [ --shared-client ]
+.RI [ --reconnect ]
 .RI [ --no-browser ]
 .RI [ --config-file " FILE" ]
 .br
@@ -599,10 +601,23 @@ Create a read-only rclone Google Drive remote (scope drive.readonly) for use as 
 backup source and check that it lists. Sign-in runs against a scratch
 configuration, so a failed attempt writes nothing; the finished remote is then
 added to the rclone configuration file with mode 0600. An existing remote name
-is refused. --shared-drive sets team_drive, --root-folder-id limits the remote
-to one folder, --client-id uses your own Google API client and prompts for its
-secret with hidden input, and --no-browser prints the rclone authorize command
-for another machine and reads the token it prints with hidden input.
+is refused unless --reconnect is given. The remote signs in with your own Google API client, because
+rclone's shared client stops working during 2026 and is heavily rate-limited.
+Without --client-id, on a terminal, it offers to reuse the client of another
+Drive remote that has a client_id and client_secret; otherwise it prints the
+steps of https://rclone.org/drive/#making-your-own-client-id (create a project,
+enable the Google Drive API, configure the OAuth consent screen and publish it
+\(lqIn production\(rq, since grants of an app left in \(lqTesting\(rq expire after
+a week, create a \(lqDesktop app\(rq OAuth client) and prompts for the client ID
+and, with hidden input, its secret. Without a terminal it exits with an error
+naming --client-id and --shared-client. --client-id uses your own client and
+prompts for its secret with hidden input; --shared-client uses rclone's shared
+client after a warning. --reconnect switches the existing Drive remote NAME to
+your own client and signs in again, keeping its scope and settings.
+--shared-drive sets team_drive, --root-folder-id limits the remote to one
+folder, and --no-browser prints the rclone authorize command for another
+machine and reads the token it prints with hidden input. Secrets and tokens are
+never passed to rclone as arguments.
 .TP
 .B r2 configure
 Prompt for Cloudflare R2 S3 credentials, write a private rclone remote

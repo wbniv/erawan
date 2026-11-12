@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Configure a read-only rclone remote for a Google Drive backup source."""
+"""Configure a read-only rclone remote for a Google Drive backup source.
+
+The remote signs in with your own Google API client: rclone's shared client
+stops working during 2026 and is heavily rate-limited. Without --client-id the
+command offers to reuse the client of another Drive remote, or explains how to
+create one and prompts for it. --shared-client opts out explicitly.
+"""
 
 import argparse
 import configparser
@@ -15,11 +21,30 @@ import tempfile
 
 
 SCOPE = 'drive.readonly'
+GUIDE = 'https://rclone.org/drive/#making-your-own-client-id'
+# rclone's own default when a Drive section has no scope.
+DEFAULT_SCOPE = 'drive'
+WHY_OWN_CLIENT = (
+    'Google Drive needs your own Google API client. rclone\'s shared client',
+    'stops working during 2026 (Google starts charging for it) and is already',
+    'heavily rate-limited.',
+)
+STEPS = (
+    f'Create one by following {GUIDE}',
+    '  1. In the Google Cloud console, create a project (any Google account works).',
+    '  2. Enable the Google Drive API for that project.',
+    '  3. Configure the OAuth consent screen with audience External, then publish',
+    '     the app ("In production"): while it stays in "Testing", every sign-in',
+    '     expires after 7 days.',
+    '  4. Create an OAuth client ID of application type "Desktop app".',
+    '  5. Copy its client ID and client secret into the prompts below.',
+    'Or press Ctrl-C and run again with --shared-client to use rclone\'s shared client.',
+)
 
 
-def authorize_command(client_id):
+def authorize_command(client_id, scope=SCOPE):
     """The command that signs in on a machine with a browser, for --no-browser."""
-    command = f'rclone authorize "drive" --drive-scope {SCOPE}'
+    command = f'rclone authorize "drive" --drive-scope {scope}'
     if client_id:
         # The secret goes in through the environment, never as an argument.
         command = ('read -rs RCLONE_DRIVE_CLIENT_SECRET && export RCLONE_DRIVE_CLIENT_SECRET\n'
@@ -27,7 +52,7 @@ def authorize_command(client_id):
     return command
 
 
-def write_scratch(config, name, args, token=None, secret=None):
+def write_scratch(config, name, section):
     """Write the remote's section, secrets included, into a private scratch config.
 
     The client secret and the token are written to this mode 0600 file and never
@@ -35,16 +60,6 @@ def write_scratch(config, name, args, token=None, secret=None):
     users. With a token the section is already complete and rclone's sign-in is
     not run at all.
     """
-    section = {'type': 'drive', 'scope': SCOPE}
-    if args.shared_drive:
-        section['team_drive'] = args.shared_drive
-    if args.root_folder_id:
-        section['root_folder_id'] = args.root_folder_id
-    if args.client_id:
-        section['client_id'] = args.client_id
-        section['client_secret'] = secret
-    if token:
-        section['token'] = token
     parser = configparser.ConfigParser(interpolation=None)
     parser[name] = section
     fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -52,7 +67,7 @@ def write_scratch(config, name, args, token=None, secret=None):
         parser.write(output)
 
 
-def sign_in_command(config, name):
+def sign_in_command(config, name, scope=SCOPE):
     """``rclone config update`` on the scratch remote, which runs the browser sign-in.
 
     Measured offline on rclone 1.75.1: for a section that has no token, this
@@ -60,7 +75,7 @@ def sign_in_command(config, name):
     client_id and client_secret. Plan M-5 (unmeasured): the sign-in itself. The
     only arguments are the nonsecret remote name and scope.
     """
-    return ['rclone', '--config', str(config), 'config', 'update', name, 'scope', SCOPE]
+    return ['rclone', '--config', str(config), 'config', 'update', name, 'scope', scope]
 
 
 def run_rclone(command):
@@ -102,17 +117,78 @@ def merge_remote(source_path, target_path, name):
             os.unlink(temporary)
 
 
+def reusable_client(config, exclude):
+    """(remote name, client ID, client secret) of the first Drive remote with its own client.
+
+    rclone's author: one client can serve all of a user's Drive remotes. The
+    secret stays in memory and goes only into the scratch config.
+    """
+    for name in config.sections():
+        section = config[name]
+        if name == exclude or section.get('type', '') != 'drive':
+            continue
+        client_id = section.get('client_id', '').strip()
+        secret = section.get('client_secret', '').strip()
+        if client_id and secret:
+            return name, client_id, secret
+    return None
+
+
+def agreed(question):
+    """A yes/no question on the terminal whose Enter answer is yes."""
+    while True:
+        answer = input(f'{question} [yes] ').strip().lower()
+        if answer in ('', 'y', 'yes'):
+            return True
+        if answer in ('n', 'no'):
+            return False
+        print('  Answer yes or no.')
+
+
+def read_secret():
+    secret = getpass.getpass('Paste the Google API client secret (hidden): ').strip()
+    if not secret or '\n' in secret:
+        raise SystemExit('A client secret is required with a client ID')
+    return secret
+
+
+def ask_client(config, exclude):
+    """(client ID, client secret) from another remote or the terminal; never printed."""
+    for line in WHY_OWN_CLIENT:
+        print(line)
+    found = reusable_client(config, exclude)
+    if found and agreed(f'Reuse the Google API client from remote {found[0]}?'):
+        print(f'  ✓ Using the Google API client of {found[0]}.')
+        return found[1], found[2]
+    for line in STEPS:
+        print(line)
+    client_id = input('Google API client ID: ').strip()
+    if not client_id or any(char.isspace() for char in client_id):
+        raise SystemExit('A Google API client ID is required')
+    return client_id, read_secret()
+
+
 def main():
-    parser = argparse.ArgumentParser(prog='erawan drive configure', description=__doc__)
+    parser = argparse.ArgumentParser(prog='erawan drive configure', description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--name', default='gdrive',
-                        help='rclone remote name; an existing name is refused (default: gdrive)')
+                        help='rclone remote name; an existing name is refused unless '
+                             '--reconnect is given (default: gdrive)')
     parser.add_argument('--shared-drive', metavar='ID',
                         help='use this shared drive (rclone team_drive) instead of My Drive')
     parser.add_argument('--root-folder-id', metavar='ID',
                         help='limit the remote to this one folder')
-    parser.add_argument('--client-id', metavar='ID',
+    client = parser.add_mutually_exclusive_group()
+    client.add_argument('--client-id', metavar='ID',
                         help='your own Google API client ID; the client secret is prompted '
-                             'for with hidden input (default: rclone\'s shared client)')
+                             'for with hidden input (default: reuse another Drive remote\'s '
+                             'client, or prompt for one)')
+    client.add_argument('--shared-client', action='store_true',
+                        help='use rclone\'s shared client ID, which stops working during 2026 '
+                             'and is heavily rate-limited')
+    parser.add_argument('--reconnect', action='store_true',
+                        help='switch the existing Drive remote --name to your own Google API '
+                             'client and sign in again; its other settings and scope are kept')
     parser.add_argument('--no-browser', action='store_true',
                         help='sign in on another machine: print the rclone authorize command '
                              'and read the token it prints with hidden input')
@@ -124,23 +200,64 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_-]+', args.name):
         parser.error('--name must contain only letters, digits, underscores, or hyphens')
+    if args.reconnect and args.shared_client:
+        parser.error('--reconnect switches a remote to your own client; drop --shared-client')
+    if args.reconnect and (args.shared_drive or args.root_folder_id):
+        parser.error('--reconnect keeps the remote\'s own --shared-drive and --root-folder-id')
     if not shutil.which('rclone'):
         raise SystemExit('rclone is missing from PATH')
     config_path = args.config_file.expanduser().resolve()
     existing = configparser.ConfigParser(interpolation=None)
     existing.read(config_path)
-    if existing.has_section(args.name):
-        print(f'  ✗ An rclone remote named {args.name} already exists; choose another --name.',
-              file=sys.stderr)
-        return 1
-    secret = token = None
+    if args.reconnect:
+        if not existing.has_section(args.name) or \
+                existing[args.name].get('type', '') != 'drive':
+            print(f'  ✗ No Google Drive remote named {args.name} in {config_path}.',
+                  file=sys.stderr)
+            return 1
+        section = {key: value for key, value in existing[args.name].items() if key != 'token'}
+        scope = section.get('scope', '').strip() or DEFAULT_SCOPE
+    else:
+        if existing.has_section(args.name):
+            print(f'  ✗ An rclone remote named {args.name} already exists; choose another '
+                  f'--name, or add --reconnect to switch it to your own Google API client.',
+                  file=sys.stderr)
+            return 1
+        section = {'type': 'drive', 'scope': SCOPE}
+        if args.shared_drive:
+            section['team_drive'] = args.shared_drive
+        if args.root_folder_id:
+            section['root_folder_id'] = args.root_folder_id
+        scope = SCOPE
+
     if args.client_id:
-        secret = getpass.getpass('Paste the Google API client secret (hidden): ').strip()
-        if not secret or '\n' in secret:
-            raise SystemExit('A client secret is required with --client-id')
+        client_id, secret = args.client_id, read_secret()
+    elif args.shared_client:
+        client_id = secret = None
+        print('  ⚠ Using rclone\'s shared Google client: it stops working during 2026 and is',
+              file=sys.stderr)
+        print('    heavily rate-limited. Switch to your own client later with:',
+              file=sys.stderr)
+        print(f'      erawan drive configure --name {args.name} --reconnect', file=sys.stderr)
+    elif not sys.stdin.isatty():
+        print('  ✗ Google Drive needs a Google API client, and there is no terminal to ask '
+              'for one.', file=sys.stderr)
+        print(f'    Pass --client-id ID for your own client ({GUIDE}),', file=sys.stderr)
+        print('    or --shared-client for rclone\'s shared one, which stops working during '
+              '2026.', file=sys.stderr)
+        return 2
+    else:
+        client_id, secret = ask_client(existing, args.name)
+    if client_id:
+        section['client_id'] = client_id
+        section['client_secret'] = secret
+
+    token = None
     if args.no_browser:
         print('On a machine that has a browser and rclone, run:')
-        print(f'    {authorize_command(args.client_id)}')
+        print(f'    {authorize_command(client_id, scope)}')
+        if client_id:
+            print('  It waits for the client secret first; type or paste it there (hidden).')
         token = getpass.getpass('  Paste the token it prints (input hidden): ').strip()
         try:
             parsed = json.loads(token)
@@ -148,16 +265,18 @@ def main():
             parsed = None
         if not isinstance(parsed, dict) or 'access_token' not in parsed:
             raise SystemExit('That is not the token JSON rclone authorize prints')
+        section['token'] = token
     else:
-        print('Opening a browser to sign in to Google (read-only access)…')
+        print('Opening a browser to sign in to Google ' +
+              ('(read-only access)…' if scope == SCOPE else f'(scope {scope})…'))
     sys.stdout.flush()
 
     # Sign in against a scratch config so a failed attempt leaves the real one untouched.
     with tempfile.TemporaryDirectory(prefix='erawan-drive-') as scratch:
         scratch_config = Path(scratch) / 'rclone.conf'
-        write_scratch(scratch_config, args.name, args, token, secret)
+        write_scratch(scratch_config, args.name, section)
         code, detail = (0, '') if token else run_rclone(
-            sign_in_command(scratch_config, args.name))
+            sign_in_command(scratch_config, args.name, scope))
         if code or not scratch_config.exists() or not has_token(scratch_config, args.name):
             print('  ✗ Google sign-in did not finish: no token was saved.', file=sys.stderr)
             if detail:
@@ -177,7 +296,10 @@ def main():
             return 1
         merge_remote(scratch_config, config_path, args.name)
     print(f'  ✓ Saved private rclone configuration to {config_path}')
-    print(f'  ✓ Drive listing works: {args.name}: (read-only)')
+    print(f'  ✓ Drive listing works: {args.name}: ' +
+          ('(read-only)' if scope == SCOPE else f'(scope {scope})'))
+    if args.reconnect:
+        print(f'  ✓ {args.name} now signs in with your own Google API client')
     return 0
 
 
