@@ -20,7 +20,7 @@ The outcome wanted: a person can point Erawan at a Drive folder, see exactly wha
 
 ## Approach
 
-Add a `GoogleDriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
+Add a `GoogleDriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. That value is rclone's own name for its Google Drive backend (`type = drive` in the remote's config), read through `backend_type` in [`locations.py`](../../bin/locations.py) in the same way `s3` is recognised today; it is not a name Erawan chooses. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
 
 The work is four phases. Each one is useful alone, and the order lets Phase 0 change the design before code exists.
 
