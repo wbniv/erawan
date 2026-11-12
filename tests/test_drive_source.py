@@ -1088,7 +1088,7 @@ elif rest[0] == 'lsf':
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
                      'App name "Erawan backup"', 'audience "External"',
                      'https://www.googleapis.com/auth/drive.readonly',
-                     '"Publish app"', '"In production"', 'expires\n     after 7 days',
+                     '"Publish app"', '"In production"', 'expires after 7 days',
                      '"Desktop app"', 'name "Erawan desktop"',
                      'https://console.cloud.google.com/auth/clients',
                      'Client ID and Client secret', 'has not verified this app',
