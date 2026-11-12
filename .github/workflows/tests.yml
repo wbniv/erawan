@@ -10,7 +10,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y rclone rsync acl attr
+      - run: sudo apt-get update && sudo apt-get install -y rsync acl attr unzip
+      - name: Install tested rclone version
+        run: |
+          curl -fsSLo /tmp/rclone.zip https://downloads.rclone.org/v1.75.1/rclone-v1.75.1-linux-amd64.zip
+          unzip -q /tmp/rclone.zip -d /tmp/rclone
+          sudo install /tmp/rclone/rclone-v1.75.1-linux-amd64/rclone /usr/local/bin/rclone
       - run: python -m pip install pytest
       - run: python -m pytest -q tests
       - run: bin/erawan --help

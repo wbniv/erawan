@@ -484,7 +484,11 @@ class DeleteTests(ApplyFixture):
         duplicates_apply.apply(self.reviewed)
         self.alias.write_bytes(b'new file')
         outcome = duplicates_apply.undo(self.journal())
-        self.assertIn('refusing to overwrite', outcome['errors'][0][1])
+        # Undo can encounter the occupied alias while checking a surviving
+        # inode or while publishing a restored copy; both must refuse it.
+        self.assertRegex(outcome['errors'][0][1],
+                         r'refusing to overwrite|Existing copy changed')
+        self.assertIn(str(self.alias), outcome['errors'][0][1])
         self.assertEqual(self.alias.read_bytes(), b'new file')
         self.assertFalse(self.aliased.exists())
         self.alias.unlink()
@@ -573,7 +577,16 @@ class DeleteTests(ApplyFixture):
     def test_git_store_review_refusal_and_delete_totals(self):
         import folder_ui
         group = self.group_of(self.report, self.pack)
-        self.assertEqual(duplicates.refusal(group, 'delete'), 'git object store')
+        # A group can contain both protections; member order must not decide
+        # whether this test passes. Verify each refusal on its own as well.
+        self.assertIn(duplicates.refusal(group, 'delete'),
+                      ('git object store', 'tracked by git'))
+        keeper = next(m for m in group['members'] if m['path'] == group['keeper'])
+        for path, reason in ((self.pack, 'git object store'),
+                             (self.tracked, 'tracked by git')):
+            member = next(m for m in group['members'] if m['path'] == str(path))
+            isolated = dict(group, members=[keeper, member])
+            self.assertEqual(duplicates.refusal(isolated, 'delete'), reason)
         group['action'] = 'link'
         self.assertIsNone(duplicates.next_action(group))
         group['action'] = None
