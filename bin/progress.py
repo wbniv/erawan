@@ -337,8 +337,8 @@ def export_text(exports):
 
 
 def skipped_at_source_text(omitted):
-    """'Skipped at source: 41 Google docs · 12 duplicate names', or '' when nothing."""
-    labels = (('google document', 'Google docs'), ('duplicate name', 'duplicate names'))
+    """'Skipped at source: 41 Google docs · 12 files with a duplicate name', or '' when nothing."""
+    labels = (('google document', 'Google docs'), ('duplicate name', 'files with a duplicate name'))
     parts = [f'{omitted[kind]["files"]:,} {label}' for kind, label in labels
              if omitted and omitted.get(kind)]
     return 'Skipped at source: ' + ' · '.join(parts) if parts else ''

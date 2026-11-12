@@ -358,7 +358,27 @@ class ExportConfirmationTests(unittest.TestCase):
             ['a.docx', 'b.xlsx', 'c.pptx'])
         self.assertEqual(missing, ['b.xlsx', 'c.pptx'])
         self.assertIn('--files-from0', command)
+        # Regression: without --recursive an export in a subfolder reads as missing.
+        self.assertIn('--recursive', command)
         self.assertEqual(command[-1], 'r2:b/p')
+
+    def test_an_export_in_a_subfolder_is_found_by_real_rclone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'dest' / 'docs').mkdir(parents=True)
+            (root / 'dest' / 'docs' / 'Notes.docx').write_bytes(b'exported')
+            (root / 'state').mkdir()
+            self.assertEqual(backup.confirm_exports(root / 'state', str(root / 'dest'),
+                                                    ['docs/Notes.docx', 'docs/Gone.xlsx']),
+                             ['docs/Gone.xlsx'])
+
+    def test_a_slow_source_listing_is_an_explained_error_not_a_traceback(self):
+        source = GoogleDriveSource('gdrive:x')
+        self.assertGreaterEqual(source.LISTING_TIMEOUT, 120)
+        with patch.object(remote_source.subprocess, 'run',
+                          side_effect=subprocess.TimeoutExpired(['rclone'], 1)):
+            with self.assertRaisesRegex(RuntimeError, 'slow or rate-limited'):
+                source.is_dir()
 
     def test_all_present_exports_report_nothing_missing(self):
         self.assertEqual(self.confirm([{'Path': 'a.docx', 'Size': 1}], ['a.docx'])[0], [])
@@ -473,7 +493,7 @@ class DriveBackupTests(unittest.TestCase):
         self.assertEqual(omitted['dup.txt']['reason'], 'duplicate name in folder (2 files)')
         catalog = (self.state / 'all.nul').read_bytes().split(b'\0')
         self.assertEqual([item for item in catalog if item], [b'photos/a.jpg'])
-        self.assertIn('Skipped at source: 2 Google docs · 2 duplicate names',
+        self.assertIn('Skipped at source: 2 Google docs · 2 files with a duplicate name',
                       progress.display(self.state))
         self.assertNotIn('Exported docs', progress.display(self.state))
 
@@ -667,7 +687,7 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(progress.skipped_at_source_text(
             {'google document': {'files': 41, 'names': 41},
              'duplicate name': {'files': 12, 'names': 5}}),
-            'Skipped at source: 41 Google docs · 12 duplicate names')
+            'Skipped at source: 41 Google docs · 12 files with a duplicate name')
         self.assertEqual(progress.skipped_at_source_text(None), '')
         self.assertEqual(progress.skipped_at_source_text({}), '')
         self.assertEqual(progress.export_text({'total': 41, 'present': 41}),

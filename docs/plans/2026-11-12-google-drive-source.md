@@ -238,13 +238,168 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 ## Verification
 
 1. Run the full suite with no Drive remote configured: `python3 -m pytest -q tests`. Every existing test passes and the live Drive test is reported as skipped.
+
+    ```
+    $ python3 -m pytest -q tests
+    428 passed, 10 skipped, 113 subtests passed in 299.08s (0:04:59)
+    ```
+
+    **PASS** (2026‑11‑12), with one difference from the step as written: a Drive remote is now configured on this machine, but the live tests still skip because `ERAWAN_TEST_DRIVE_REMOTE` is unset.
+
 2. Run the offline Drive tests: `python3 -m pytest -q tests/test_drive_source.py -v`. They cover a Google document row, a duplicated path, a changed folder ID on resume, the shortcut flag on the inventory, copy and check commands, and a negative size in the browser tree.
+
+    ```
+    $ python3 -m pytest -q tests/test_drive_source.py
+    57 passed, 14 subtests passed in 34.50s
+    ```
+
+    **PASS** (2026‑11‑12). Includes the regression tests added during live verification.
+
 3. Configure a read-only remote for the fixture account: `erawan drive configure --name erawan-test-drive`, then `rclone config show erawan-test-drive | grep scope`. The scope is `drive.readonly`.
+
+    ```
+    $ bin/erawan drive configure --name erawan-test-drive
+    Opening a browser to sign in to Google (read-only access)…
+    NOTICE: Waiting for code...
+      ✓ Drive listing works: erawan-test-drive: (read-only)
+    $ rclone config show erawan-test-drive | grep scope
+    scope = drive.readonly
+    ```
+
+    **PASS** (2026‑11‑12). The account is Will's real one, not a throwaway, at his choice. The fixture was created in it through the Google Drive connector.
+
 4. Prove the token cannot write: `rclone touch erawan-test-drive:erawan-write-probe.txt; echo "rc=$?"`. The exit code is not 0 and the file does not exist.
+
+    ```
+    $ rclone touch erawan-test-drive:erawan-write-probe.txt; echo "rc=$?"
+    Reason: insufficientPermissions, Message: Insufficient Permission
+    touch rc=1
+    $ rclone lsf erawan-test-drive: --max-depth 1 --files-only | grep -c erawan-write-probe
+    0
+    ```
+
+    **PASS** (2026‑11‑12).
+
 5. Run the live measurements: `ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q tests/test_drive_live.py -v`. M‑1 to M‑7 each print their observed value and pass.
+
+    ```
+    $ ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q -s tests/test_drive_live.py
+    M-1: {'Path': 'Budget.xlsx', 'Name': 'Budget.xlsx', 'Size': -1, 'MimeType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+    M-1: {'Path': 'Notes.docx', 'Name': 'Notes.docx', 'Size': -1, 'MimeType': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+    .M-2: [('dupes/same.txt', 31, '1BghU-…'), ('dupes/same.txt', 11, '1fNKJ…')]
+    .M-3 stat keys: ['IsDir', 'MimeType', 'ModTime', 'Name', 'Path', 'Size']
+    M-3: {'folder': 33, 'child': 33, 'root': 19}
+    .M-4 lsjson: {'default': [], 'skip': []}
+    FM-5: listing with a written token exit 0
+    .M-6: {'Budget.xlsx': 'differ', 'Notes.docx': 'differ'}
+    .M-7: touch exit 1; file present: False
+    .
+    1 failed, 6 passed
+    ```
+
+    **FAIL: M‑4 only.** The fixture has no shortcuts yet; the connector that built it cannot create them, and the read-only token cannot either. M‑1, M‑2, M‑3, M‑5, M‑6 and M‑7 pass. (File IDs shortened here. The M‑7 line is from the rerun after its own check was fixed to pass `--files-only`; the first run misread folder names as the probe file.)
+
 6. Preview the fixture: `erawan backup plan erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture`. The summary shows the fixture's known counts for `google document, not copied` and `duplicate name in folder`, and no shortcut target appears in the rows.
+
+    ```
+    $ bin/erawan backup plan erawan-test-drive:erawan-fixture DEST/fixture
+    SOURCE	erawan-test-drive:erawan-fixture (Google Drive, read-only)
+    COPY_OR_SKIP	2 files	36 source bytes
+    SKIP_SOURCE	4 files	0 source bytes	size unknown for 2
+      google document, not copied	2 files	(no size or hash in Drive)
+      duplicate name in folder	2 files	(1 names; Drive allows repeats)
+    VERIFY	2 files	36 source bytes
+    ⚠ content verification reads the source again: about 0.0 MiB more download from Drive. --verify-mode hash compares Drive's checksums.
+    Shortcuts are not followed. Trashed files are not listed.
+    SIZE_BYTES	ACTION	PATH	REASON
+    42	SKIP_SOURCE	dupes/same.txt	duplicate name in folder (2 files)
+    24	COPY_OR_SKIP	regular/nested/deep.txt	remote equality unknown
+    12	COPY_OR_SKIP	regular/hello.txt	remote equality unknown
+    -	SKIP_SOURCE	docs/Budget.xlsx	google document, not copied
+    -	SKIP_SOURCE	docs/Notes.docx	google document, not copied
+    plan rc=0
+    ```
+
+    **PASS** for documents and duplicate names (2026‑11‑12; unrelated header and `VERIFY` rows omitted). The shortcut part of this step is **not shown**, because the fixture has no shortcuts.
+
 7. Run it to a local destination: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture`. It ends verified, and `find /tmp/erawan-drive-dest/fixture -type f | wc -l` equals the fixture's regular-file count.
+
+    ```
+    $ bin/erawan backup run erawan-test-drive:erawan-fixture /dev/shm/erawan-drive-verify/fixture --state-dir STATE/skip --accept-fidelity-loss
+    [2026-11-12 19:29:37 +07] Remote source inventory: 6 objects
+    [2026-11-12 19:29:37 +07] Skipped at source: 2 files, google document (2 names)
+    [2026-11-12 19:29:37 +07] Skipped at source: 2 files, duplicate name (1 names)
+    [2026-11-12 19:44:51 +07] Copy and exclusion pruning complete; verification passed by full content read
+    run rc=0
+    $ find /dev/shm/erawan-drive-verify/fixture -type f -printf '%s %P\n'
+    24 regular/nested/deep.txt
+    12 regular/hello.txt
+    ```
+
+    **PASS** (2026‑11‑12), on the second attempt. Three things differ from the step as written: `/tmp` is on the root filesystem and is refused as a local destination, so a tmpfs path was used; `--state-dir` replaced `--job`; and a remote source always needs `--accept-fidelity-loss`. The first attempt crashed with a `TimeoutExpired` traceback when Drive took over 30 s to list one folder; that is fixed (see below).
+
 8. Point the same remote name at another folder with `rclone config update erawan-test-drive root_folder_id OTHER_ID`, then `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture; echo "rc=$?"`. It stops with `Source Drive folder changed`, prints both IDs, and copies nothing. Restore the setting afterwards.
+
+    ```
+    $ RCLONE_CONFIG=ALT bin/erawan backup run erawan-test-drive:erawan-fixture /dev/shm/erawan-drive-verify/fixture --state-dir STATE/skip --accept-fidelity-loss; echo "rc=$?"
+    erawan backup run: error: Source Drive folder changed; STATE/skip belongs to a different backup job.
+      Saved folder ID   1Ka3…
+      Current folder ID 1Dm6…  (erawan-test-drive:erawan-fixture)
+      The remote now points at another account, shared drive or folder.
+      Restore the original sign-in, or create a new job for this one.
+    rc=2
+    ```
+
+    **PASS** (2026‑11‑12). Done with a temporary copy of the rclone config whose `root_folder_id` pointed at a second folder holding its own `erawan-fixture`, so the real config was never edited. Nothing was copied.
+
 9. Run the fixture with exports: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/export --job drive-export --drive-docs export`, then `erawan backup status --job drive-export`. The exports exist at the destination and status shows them as copied and not verified, outside the verified count.
+
+    ```
+    $ bin/erawan backup run erawan-test-drive:erawan-fixture /dev/shm/erawan-drive-verify/export --state-dir STATE/export --drive-docs export --accept-fidelity-loss
+    [2026-11-12 19:40:54 +07] Exported documents: 2 copied, 0 failed; not verified against Drive (each export differs byte for byte)
+    [2026-11-12 19:41:33 +07] Copy and exclusion pruning complete; verification passed by full content read
+    run rc=0
+    $ find /dev/shm/erawan-drive-verify/export -type f -printf '%s %P\n'
+    5251 docs/Budget.xlsx
+    6852 docs/Notes.docx
+    24 regular/nested/deep.txt
+    12 regular/hello.txt
+    $ bin/erawan backup status --state-dir STATE/export
+    Exported docs   2 copied · present at destination · unverified
+    Phase: Complete
+    ```
+
+    **PASS** (2026‑11‑12), on the second attempt. The first attempt copied both exports and then reported them missing; that is fixed (see below).
+
 10. Open the wizard, `erawan wizard`, choose **Google Drive…** and pick the fixture folder. The printed `plan` and `run` commands match steps 6 and 7.
 11. Check the help smoke tests: `erawan drive configure --help; erawan backup run --help | grep drive-docs`. Both exit 0 and show the new options.
+
+    ```
+    $ bin/erawan drive configure --help; echo "rc=$?"
+    usage: erawan drive configure [-h] [--name NAME] [--shared-drive ID]
+                                  [--root-folder-id ID] [--client-id ID]
+                                  [--no-browser] [--config-file CONFIG_FILE]
+    rc=0
+    $ bin/erawan backup run --help | grep drive-docs
+      --drive-docs {skip,export}
+    ```
+
+    **PASS** (2026‑11‑12).
+
+### Still open
+
+- **Step 5, M‑4:** needs two shortcuts created by hand in `erawan-fixture/shortcuts`.
+- **Step 10:** the wizard route has not been walked through interactively.
+
+### Bugs found by running against a real Drive, all fixed with tests
+
+| Bug | Fix |
+|---|---|
+| `lsjson --stat` returns no folder ID, so every Drive job stopped at binding | Read the ID from the parent's listing or a root query (`29a1a08`) |
+| Exported documents in a subfolder were copied, then reported missing | `confirm_exports` listed the destination without `--recursive` |
+| A one-level Drive listing that took over 30 s crashed the run with a traceback | Drive listings get 180 s, and a timeout is reported as a slow or rate-limited remote |
+| The live write-probe check reported a file that did not exist | `rclone lsf --include` still lists folders; the check now passes `--files-only` |
+| Status said "2 duplicate names" for one name held by two files | Now reads "2 files with a duplicate name" |
+
+**Speed.** With rclone's shared client ID, a six-object job took about four minutes per run, most of it Drive throttling. This is one more reason for the own-client item in `TODO.md`.
+

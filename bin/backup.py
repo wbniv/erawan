@@ -356,7 +356,9 @@ def confirm_exports(state, destination, names):
     state is that each one exists and has bytes.
     """
     write_list(state / 'exports.nul', names)
-    result = subprocess.run(['rclone', 'lsjson', '--files-only', '--no-modtime',
+    # --recursive: without it lsjson lists only the top level and every export in
+    # a subfolder reads as missing (measured against a real Drive, 2026-11-12).
+    result = subprocess.run(['rclone', 'lsjson', '--recursive', '--files-only', '--no-modtime',
                              '--no-mimetype', '--files-from0', str(state / 'exports.nul'),
                              destination], stdin=subprocess.DEVNULL, capture_output=True,
                             timeout=600, check=False)

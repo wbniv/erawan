@@ -196,7 +196,8 @@ class DriveMeasurementTests(unittest.TestCase):
                           'the probe would write to Drive')
         probe = 'erawan-write-probe.txt'
         touched = self.rclone('touch', f'{REMOTE}:{probe}', check=False)
-        present = self.rclone('lsf', f'{REMOTE}:', '--max-depth', '1', '--include', probe).stdout
+        present = self.rclone('lsf', f'{REMOTE}:', '--max-depth', '1', '--files-only',
+                              '--include', probe).stdout  # lsf lists folders despite --include
         observed('M-7', f'touch exit {touched.returncode}; file present: {bool(present.strip())}')
         if touched.returncode == 0 or present.strip():
             self.fail(f'the write probe succeeded: delete {probe} from the Drive by hand')

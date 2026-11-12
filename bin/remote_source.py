@@ -78,11 +78,17 @@ class RemoteSource:
     def resolve(self):
         return self
 
+    LISTING_TIMEOUT = 30  # seconds for the one-level listing that proves the source exists
+
     def is_dir(self):
-        result = subprocess.run(['rclone', 'lsf', *self.source_flags(), self.rclone_path,
-                                 '--max-depth', '1'],
-                                stdin=subprocess.DEVNULL, capture_output=True,
-                                timeout=30, check=False)
+        command = ['rclone', 'lsf', *self.source_flags(), self.rclone_path, '--max-depth', '1']
+        try:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                    timeout=self.LISTING_TIMEOUT, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f'Listing {self} did not finish within '
+                               f'{self.LISTING_TIMEOUT} seconds; the remote is slow or '
+                               'rate-limited. Rerun to resume.') from exc
         return result.returncode == 0
 
     def is_mount(self):
@@ -185,6 +191,9 @@ class GoogleDriveSource(RemoteSource):
     """
 
     # Unmeasured rclone behaviour (plan M-1 to M-4). Change it here and nowhere else.
+    # Measured 2026-11-12: with rclone's shared client ID, Drive throttled a one-level
+    # listing past 30 seconds in the middle of a run.
+    LISTING_TIMEOUT = 180
     SKIP_SHORTCUTS = ['--drive-skip-shortcuts']  # M-4: hides shortcuts in lsjson and copy
     EXPORT_FORMATS = ['--drive-export-formats', 'docx,xlsx,pptx']  # for --drive-docs export
 
