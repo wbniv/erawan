@@ -141,10 +141,14 @@ class WizardTests(unittest.TestCase):
             self.assertIn('🧙 Erawan wizard', diagnostic)
             self.assertIn('Bucket listing works: r2:example-backup', diagnostic)
             self.assertIn('# Read-only action preview', output, diagnostic)
-            self.assertIn('./bin/erawan backup plan --source', output)
+            plan_text = output.split('# Read-only action preview\n', 1)[1].splitlines()[0]
+            plan = shlex.split(plan_text)
+            self.assertEqual(Path(plan[0]).resolve(), BIN / 'erawan')
+            self.assertEqual(plan[1:4], ['backup', 'plan', '--source'])
             run_text = output.split('# Run command\n', 1)[1]
             command = shlex.split(run_text.replace('\\\n', ''))
-            self.assertEqual(command[:3], ['./bin/erawan', 'backup', 'run'])
+            self.assertEqual(Path(command[0]).resolve(), BIN / 'erawan')
+            self.assertEqual(command[1:3], ['backup', 'run'])
             self.assertEqual(command[command.index('--source') + 1], str(source))
             self.assertEqual(command[command.index('--exclude-file') + 1], str(excludes))
             self.assertNotIn('Task is missing', diagnostic)
