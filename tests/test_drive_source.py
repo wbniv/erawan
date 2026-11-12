@@ -205,6 +205,25 @@ class LocationTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 self.assertEqual(locations.drive_read_only(scope), expected)
 
+    def test_a_drive_remote_without_its_own_client_is_on_the_shared_one(self):
+        def config_show(section):
+            return patch.object(locations.subprocess, 'run',
+                                return_value=subprocess.CompletedProcess(
+                                    [], 0, stdout=('[gdrive]\n' + section).encode()))
+        for section, expected in (
+                ('type = drive\nscope = drive.readonly\ntoken = {"x":"PRIVATE"}\n', True),
+                ('type = drive\nclient_id = mine\nclient_secret = PRIVATE\n', False),
+                ('type = drive\nservice_account_file = /k.json\n', False),
+                ('type = s3\n', False)):
+            with self.subTest(section=section), config_show(section):
+                self.assertEqual(locations.drive_shared_client('gdrive'), expected)
+        with patch.object(locations.subprocess, 'run',
+                          return_value=subprocess.CompletedProcess([], 1, stdout=b'')):
+            self.assertFalse(locations.drive_shared_client('gdrive'))  # unknown: no warning
+        self.assertEqual(locations.shared_client_lines('gdrive'), [
+            "gdrive uses rclone's shared Google client, which stops working during 2026.",
+            'Switch it to your own client: erawan drive configure --name gdrive --reconnect'])
+
     def test_folder_id_is_read_from_the_parent_listing(self):
         reply = subprocess.CompletedProcess([], 0, stdout=(
             b'[{"Name":"Other","ID":"zzz","IsDir":true},'
@@ -444,7 +463,8 @@ class DriveBackupTests(unittest.TestCase):
                 patch.object(remote_source, 'json_array_items', side_effect=items),
                 patch.object(backup.subprocess, 'Popen', side_effect=spy),
                 patch.object(backup, 'POLL_SECONDS', 0.03), patch.object(backup, 'QUIET_POLLS', 1),
-                patch.object(plan, 'drive_scope', return_value='drive.readonly')):
+                patch.object(plan, 'drive_scope', return_value='drive.readonly'),
+                patch.object(plan, 'drive_shared_client', return_value=False)):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -580,6 +600,16 @@ class DriveBackupTests(unittest.TestCase):
         self.assertIn('more download from Drive. --verify-mode hash compares', summary)
         self.assertIn('CATALOG\t0/1 cursor', summary)
 
+    def test_plan_warns_about_a_remote_on_the_shared_client_without_blocking(self):
+        _, summary = self.plan_output()
+        self.assertNotIn('shared Google client', summary)
+        with patch.object(plan, 'drive_shared_client', return_value=True):
+            _, summary = self.plan_output()
+        self.assertIn("⚠ fixture-source uses rclone's shared Google client, which stops "
+                      'working during 2026.\n  Switch it to your own client: erawan drive '
+                      'configure --name fixture-source --reconnect', summary)
+        self.assertIn('COPY_OR_SKIP', summary)
+
     def test_plan_with_export_counts_documents_as_copies_of_unknown_size(self):
         table, summary = self.plan_output('--drive-docs', 'export')
         self.assertIn('0\tCOPY_OR_SKIP\tNotes.docx\tremote equality unknown', table.splitlines())
@@ -703,7 +733,7 @@ class DisplayTests(unittest.TestCase):
 
 class WizardTests(unittest.TestCase):
     def test_first_drive_route_asks_the_setup_questions_and_runs_the_setup_command(self):
-        answers = iter(['gdrive', 'shared-drive', '0AShared', '', ])
+        answers = iter(['gdrive', 'shared-drive', '0AShared', 'own'])
         asked = []
 
         def ask(label, default=None, **options):
@@ -722,7 +752,38 @@ class WizardTests(unittest.TestCase):
         self.assertTrue(command[1].endswith('configure_drive.py'))
         self.assertEqual(command[2:], ['--name', 'gdrive', '--shared-drive', '0AShared',
                                        '--no-browser'])
-        self.assertEqual(asked[:2], ['Remote name', 'Which Drive? (my-drive/shared-drive)'])
+        self.assertEqual(asked, ['Remote name', 'Which Drive? (my-drive/shared-drive)',
+                                 'Shared drive ID', 'Google API client (own/shared)'])
+
+    def run_first_drive_route(self, *client_answers):
+        answers = iter(['gdrive', 'my-drive', *client_answers])
+        defaults = {}
+
+        def ask(label, default=None, **options):
+            defaults[label] = default
+            return next(answers)
+
+        said = io.StringIO()
+        with patch.object(wizard, 'remote_names', return_value=[]), \
+             patch.object(wizard, 'ask', side_effect=ask), \
+             patch.object(wizard, 'yes_no', return_value=True), \
+             patch.object(wizard.subprocess, 'run') as run, redirect_stderr(said):
+            run.return_value = subprocess.CompletedProcess([], 0)
+            self.assertEqual(wizard.choose_drive_remote(), 'gdrive')
+        return run.call_args.args[0][2:], defaults, said.getvalue()
+
+    def test_the_wizard_defaults_to_an_own_client_and_lets_configure_ask_for_it(self):
+        command, defaults, said = self.run_first_drive_route('own')
+        self.assertEqual(defaults['Google API client (own/shared)'], 'own')
+        self.assertEqual(command, ['--name', 'gdrive'])  # configure reuses or prompts
+        self.assertIn("rclone's shared", said)
+        self.assertIn('stops working during 2026', said)
+        self.assertIn('reuse the client of another Drive remote', said)
+
+    def test_the_shared_client_is_only_an_explicit_wizard_choice(self):
+        command, _, said = self.run_first_drive_route('maybe', 'SHARED')
+        self.assertIn('Enter own or shared.', said)
+        self.assertEqual(command, ['--name', 'gdrive', '--shared-client'])
 
     def test_an_existing_drive_remote_is_listed_with_its_access(self):
         said = io.StringIO()
@@ -732,9 +793,10 @@ class WizardTests(unittest.TestCase):
              patch.object(wizard, 'drive_scope',
                           side_effect=lambda name: 'drive.readonly' if name == 'gdrive'
                           else 'drive'), \
+             patch.object(wizard, 'drive_shared_client', side_effect=lambda name: name == 'old'), \
              patch.object(wizard, 'ask', return_value='old'), redirect_stderr(said):
             self.assertEqual(wizard.choose_drive_remote(), 'old')
-        self.assertIn('Google Drive remotes: gdrive (read-only), old (can write)',
+        self.assertIn('Google Drive remotes: gdrive (read-only), old (can write, shared client)',
                       said.getvalue())
 
     def source(self):
@@ -745,6 +807,7 @@ class WizardTests(unittest.TestCase):
         values = {}
         said = io.StringIO()
         with patch.object(wizard, 'drive_scope', return_value='drive'), \
+             patch.object(wizard, 'drive_shared_client', return_value=False), \
              patch.object(wizard, 'yes_no', return_value=False) as confirm, \
              patch.object(GoogleDriveSource, 'folder_id', return_value='1aBcDx9Z'), \
              redirect_stderr(said):
@@ -758,6 +821,7 @@ class WizardTests(unittest.TestCase):
         said = io.StringIO()
         source = self.source()
         with patch.object(wizard, 'drive_scope', return_value='drive.readonly'), \
+             patch.object(wizard, 'drive_shared_client', return_value=False), \
              patch.object(wizard, 'ask') as ask, \
              patch.object(GoogleDriveSource, 'folder_id',
                           return_value='1aBcDefghijklmnopqrstuvwx9Z'), \
@@ -779,6 +843,7 @@ class WizardTests(unittest.TestCase):
         said = io.StringIO()
         source = self.source()
         with patch.object(wizard, 'drive_scope', return_value='drive.readonly'), \
+             patch.object(wizard, 'drive_shared_client', return_value=False), \
              patch.object(wizard, 'ask') as ask, \
              patch.object(GoogleDriveSource, 'folder_id', return_value='1aBcDx9Z'), \
              redirect_stderr(said):
@@ -786,6 +851,22 @@ class WizardTests(unittest.TestCase):
         ask.assert_not_called()
         self.assertIn('copied as docx/xlsx/pptx exports', said.getvalue())
         self.assertEqual((values['drive_docs'], source.docs), ('export', 'export'))
+
+    def test_a_remote_on_the_shared_client_is_warned_about_without_a_question(self):
+        values = {}
+        said = io.StringIO()
+        with patch.object(wizard, 'drive_scope', return_value='drive.readonly'), \
+             patch.object(wizard, 'drive_shared_client', return_value=True), \
+             patch.object(wizard, 'ask') as ask, patch.object(wizard, 'yes_no') as confirm, \
+             patch.object(GoogleDriveSource, 'folder_id', return_value='1aBcDx9Z'), \
+             redirect_stderr(said):
+            self.assertTrue(wizard.confirm_drive_source(values, self.source()))
+        ask.assert_not_called()
+        confirm.assert_not_called()
+        text = said.getvalue()
+        self.assertIn("old-drive uses rclone's shared Google client, which stops working "
+                      'during 2026.', text)
+        self.assertIn('erawan drive configure --name old-drive --reconnect', text)
 
     def test_printed_commands_carry_the_document_mode(self):
         values = {'job': 'photos', 'source': 'gdrive:Photos', 'dest': 'r2:b/p',

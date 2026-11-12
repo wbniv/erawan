@@ -19,7 +19,8 @@ import multipart
 import rsync_transport
 import subprocess
 import tempfile
-from locations import drive_read_only, drive_scope, is_remote, remote_metadata, split_remote
+from locations import (drive_read_only, drive_scope, drive_shared_client, is_remote,
+                       remote_metadata, shared_client_lines, split_remote)
 
 
 def memory_available():
@@ -574,6 +575,9 @@ def main():
         content = result['verify'] and result['verification_mode'] in ('auto', 'content')
         for line in drive_notes(result, result['counts']['verify'][1] if content else None):
             print(line, file=sys.stderr)
+        if drive_shared_client(source.remote_name):
+            warning, fix = shared_client_lines(source.remote_name)
+            print(f'⚠ {warning}\n  {fix}', file=sys.stderr)
     for mount in result['skipped_mounts']:
         print(f'SKIPPED MOUNT\t{mount}', file=sys.stderr)
     if destination.startswith('ssh://'):
