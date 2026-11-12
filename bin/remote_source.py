@@ -12,7 +12,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 
-from locations import is_remote, join, normalize, split_remote
+from locations import backend_type, drive_folder_id, is_remote, join, normalize, split_remote
 from docker_endpoint import host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
 from size_tree import json_array_items
@@ -79,7 +79,8 @@ class RemoteSource:
         return self
 
     def is_dir(self):
-        result = subprocess.run(['rclone', 'lsf', self.rclone_path, '--max-depth', '1'],
+        result = subprocess.run(['rclone', 'lsf', *self.source_flags(), self.rclone_path,
+                                 '--max-depth', '1'],
                                 stdin=subprocess.DEVNULL, capture_output=True,
                                 timeout=30, check=False)
         return result.returncode == 0
@@ -87,16 +88,37 @@ class RemoteSource:
     def is_mount(self):
         return False
 
-    def load_inventory(self, state: Path | None = None):
-        target = state / 'source-inventory.json' if state is not None else None
-        if target is not None and target.exists():
-            self.inventory = json.loads(target.read_text())
-            self.inventory_loaded = True
-            return self.inventory
-        inventory = {}
+    def source_flags(self):
+        """Backend flags every rclone read of this source needs; none by default."""
+        return []
+
+    def unsized_paths(self):
+        """Inventory paths with no size and no checksum, so never verifiable."""
+        return set()
+
+    def omitted_summary(self):
+        """Counts of paths left out at the source, for status; none by default."""
+        return {}
+
+    def inventory_error(self, detail):
+        return f'Remote source inventory incomplete: {detail}'
+
+    def admit(self, relative, size, modified, inventory):
+        """Take one listed file; a repeated path is an error."""
+        if relative in inventory:
+            raise ValueError(f'Duplicate path in remote source inventory: {relative!r}')
+        inventory[relative] = {'size': size, 'modified': modified}
+
+    def finish_inventory(self, inventory):
+        """Called once the whole listing is admitted; returns the final inventory."""
+        return inventory
+
+    def scan(self, inventory):
+        """Stream ``rclone lsjson`` into ``admit``; any failure kills the listing."""
         with tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(
-                ['rclone', 'lsjson', '--recursive', '--links', self.rclone_path],
+                ['rclone', 'lsjson', '--recursive', '--links', *self.source_flags(),
+                 self.rclone_path],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
                 start_new_session=True)
             try:
@@ -108,8 +130,6 @@ class RemoteSource:
                             relative.startswith('/') or '\x00' in relative or
                             any(part in ('', '.', '..') for part in relative.split('/'))):
                         raise ValueError(f'Unsafe path in remote source inventory: {relative!r}')
-                    if relative in inventory:
-                        raise ValueError(f'Duplicate path in remote source inventory: {relative!r}')
                     modified = item.get('ModTime')
                     if modified:
                         try:
@@ -117,8 +137,7 @@ class RemoteSource:
                                 modified.replace('Z', '+00:00')).timestamp()
                         except ValueError:
                             modified = None
-                    inventory[relative] = {'size': int(item.get('Size', 0)),
-                                           'modified': modified}
+                    self.admit(relative, int(item.get('Size', 0)), modified, inventory)
             except BaseException:
                 process.kill()
                 process.wait()
@@ -128,14 +147,135 @@ class RemoteSource:
             if process.wait() != 0:
                 errors.seek(0)
                 detail = errors.read(2048).decode('utf-8', 'replace').strip()
-                raise RuntimeError(f'Remote source inventory incomplete: {detail}')
+                raise RuntimeError(self.inventory_error(detail))
+
+    def save_inventory(self, state: Path, inventory):
+        write_json(state / 'source-inventory.json', inventory)
+
+    def load_inventory(self, state: Path | None = None):
+        target = state / 'source-inventory.json' if state is not None else None
+        if target is not None and target.exists():
+            self.inventory = json.loads(target.read_text())
+            self.inventory_loaded = True
+            return self.inventory
+        inventory = {}
+        self.scan(inventory)
+        inventory = self.finish_inventory(inventory)
         self.inventory = inventory
         self.inventory_loaded = True
-        if target is not None:
-            temporary = target.with_suffix('.json.tmp')
-            temporary.write_text(json.dumps(inventory, ensure_ascii=True) + '\n')
-            temporary.replace(target)
+        if state is not None:
+            self.save_inventory(state, inventory)
         return inventory
+
+
+def write_json(target: Path, value):
+    temporary = target.with_suffix('.json.tmp')
+    temporary.write_text(json.dumps(value, ensure_ascii=True) + '\n')
+    temporary.replace(target)
+
+
+class GoogleDriveSource(RemoteSource):
+    """A Google Drive folder read through rclone, with what Drive cannot copy named.
+
+    Drive lists Google documents without a size and lets one folder hold several
+    files of one name, so the listing is classified instead of trusted: regular
+    files enter the inventory; documents (unless exported) and every copy of a
+    repeated name are left out and saved beside it in ``source-omitted.json``
+    with their reason.
+    """
+
+    # Unmeasured rclone behaviour (plan M-1 to M-4). Change it here and nowhere else.
+    SKIP_SHORTCUTS = ['--drive-skip-shortcuts']  # M-4: hides shortcuts in lsjson and copy
+    EXPORT_FORMATS = ['--drive-export-formats', 'docx,xlsx,pptx']  # for --drive-docs export
+
+    @staticmethod
+    def is_document(size):
+        """M-1: rclone lists a Google document with a Size below zero."""
+        return size < 0
+
+    # M-2: two files of one name in one folder come back as repeated ``Path`` rows,
+    # counted in ``admit``. M-3: the folder ID is read in locations.drive_folder_id.
+
+    DOCUMENT = 'google document'
+    DUPLICATE = 'duplicate name'
+    DOCUMENT_REASON = 'google document, not copied'
+    DOCS_MODES = ('skip', 'export')
+
+    @staticmethod
+    def duplicate_reason(files):
+        return f'duplicate name in folder ({files} files)'
+
+    def __init__(self, location: str, docs: str = 'skip'):
+        super().__init__(location)
+        if docs not in self.DOCS_MODES:
+            raise ValueError(f'--drive-docs must be one of {", ".join(self.DOCS_MODES)}')
+        self.docs = docs
+        self.omitted: dict[str, dict] = {}
+
+    @property
+    def remote_name(self):
+        return self.location.split(':', 1)[0]
+
+    def source_flags(self):
+        return [*self.SKIP_SHORTCUTS, *(self.EXPORT_FORMATS if self.docs == 'export' else [])]
+
+    def folder_id(self):
+        return drive_folder_id(self.location, self.SKIP_SHORTCUTS)
+
+    def inventory_error(self, detail):
+        message = super().inventory_error(detail)
+        if 'invalid_grant' in detail or 'token' in detail.lower():
+            message += f'\nSign in again with: rclone config reconnect {self.remote_name}:'
+        return message
+
+    def unsized_paths(self):
+        return {path for path, record in self.inventory.items() if record.get('unsized')}
+
+    def omitted_summary(self):
+        summary = {}
+        for entry in self.omitted.values():
+            counts = summary.setdefault(entry['kind'], {'files': 0, 'names': 0})
+            counts['files'] += entry['files']
+            counts['names'] += 1
+        return summary
+
+    def admit(self, relative, size, modified, rows):
+        # ``rows`` keeps [count, size, modified, bytes] per path until the whole
+        # listing is known: only then can a repeated name be told apart.
+        row = rows.get(relative)
+        if row is None:
+            rows[relative] = [1, size, modified, max(0, size)]
+        else:
+            row[0] += 1
+            row[3] += max(0, size)
+
+    def finish_inventory(self, rows):
+        inventory, omitted = {}, {}
+        for relative, (count, size, modified, total) in sorted(rows.items()):
+            if count > 1:
+                omitted[relative] = {'kind': self.DUPLICATE, 'files': count, 'size': total,
+                                     'reason': self.duplicate_reason(count)}
+            elif self.is_document(size):
+                if self.docs == 'export':
+                    inventory[relative] = {'size': 0, 'modified': modified, 'unsized': True}
+                else:
+                    omitted[relative] = {'kind': self.DOCUMENT, 'files': 1, 'size': None,
+                                         'reason': self.DOCUMENT_REASON}
+            else:
+                inventory[relative] = {'size': size, 'modified': modified}
+        self.omitted = omitted
+        return inventory
+
+    def save_inventory(self, state: Path, inventory):
+        # Omitted list first: a cached inventory without it would hide the omissions.
+        write_json(state / 'source-omitted.json', self.omitted)
+        super().save_inventory(state, inventory)
+
+    def load_inventory(self, state: Path | None = None):
+        if state is not None and (state / 'source-inventory.json').exists():
+            omitted = state / 'source-omitted.json'
+            self.omitted = json.loads(omitted.read_text()) if omitted.exists() else {}
+        return super().load_inventory(state)
 
 
 class DockerSource(RemoteSource):
@@ -149,6 +289,7 @@ class DockerSource(RemoteSource):
         self.pid = details['pid']
         self.inventory = {}
         self.inventory_loaded = False
+        self.omitted = {}
 
     @property
     def name(self):
@@ -195,9 +336,11 @@ class DockerSource(RemoteSource):
         return super().load_inventory(state)
 
 
-def source_from_location(location):
+def source_from_location(location, drive_docs=None):
     if is_docker(location):
         return DockerSource(str(location))
     if is_remote(location):
+        if backend_type(location) == 'drive':
+            return GoogleDriveSource(str(location), drive_docs or 'skip')
         return RemoteSource(str(location))
     return Path(location).expanduser().resolve()

@@ -20,8 +20,9 @@ from backup import (check_local_destination, infer_destination_mount, infer_sour
                     parse_size, resolve_state_dir, transfer_parallelism,
                     validate_job_arguments)
 from browser import pick_directory
-from locations import backend_type, destination_error, is_remote, parent as location_parent, remote_metadata
-from remote_source import RemoteSource
+from locations import (backend_type, destination_error, drive_read_only, drive_scope,
+                       is_remote, parent as location_parent, remote_metadata)
+from remote_source import GoogleDriveSource, RemoteSource
 from remote_source import source_from_location
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import is_docker, normalize as docker_normalize, split as split_docker
@@ -582,6 +583,100 @@ def choose_destination(values):
             ((' --profile ' + shlex.quote(values['profile'])) if values['profile'] else ''))
 
 
+def drive_remotes():
+    """Configured rclone remotes whose backend is Google Drive."""
+    return [name for name in remote_names() if backend_type(name + ':') == 'drive']
+
+
+def configure_drive_remote():
+    """Ask the setup questions and run ``erawan drive configure``; the new name or None."""
+    say('  No Google Drive remote is configured.')
+    say('  Erawan reads a Drive source and never writes to it, so the new')
+    say('  remote asks Google for read-only access (scope drive.readonly).')
+    existing = remote_names()
+    while True:
+        name = ask('Remote name', 'gdrive')
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
+            say('  ✗ Use letters, digits, underscores, or hyphens.', 'bad')
+        elif name in existing:
+            say(f'  ✗ An rclone remote named {name} already exists; choose another name.', 'bad')
+        else:
+            break
+    command = [sys.executable, str(PROJECT / 'bin/configure_drive.py'), '--name', name]
+    while True:
+        kind = ask('Which Drive? (my-drive/shared-drive)', 'my-drive').lower()
+        if kind in ('my-drive', 'shared-drive'):
+            break
+        say('  ✗ Enter my-drive or shared-drive.', 'bad')
+    if kind == 'shared-drive':
+        command += ['--shared-drive', ask('Shared drive ID')]
+    client = ask("Own Google API client ID (Enter to use rclone's shared one)", '',
+                 required=False)
+    if client:
+        command += ['--client-id', client]
+        say('  The client secret is asked for next, with hidden input.')
+    if not yes_no('Open a browser on this machine to sign in?', True):
+        command.append('--no-browser')
+    result = subprocess.run(command, check=False)
+    if result.returncode:
+        say('  ✗ Drive setup did not complete; you can retry later.', 'bad')
+        return None
+    return name
+
+
+def choose_drive_remote():
+    """The Drive remote to browse: an existing one, or a freshly configured one."""
+    names = drive_remotes()
+    if not names:
+        return configure_drive_remote()
+    labels = ', '.join(
+        f'{name} ({"read-only" if drive_read_only(drive_scope(name)) else "can write"})'
+        for name in names)
+    say(f'  Google Drive remotes: {labels}')
+    remote = ask('Configured source remote', names[0])
+    if remote not in names:
+        say('  ✗ Choose a configured Google Drive remote.', 'bad')
+        return None
+    return remote
+
+
+def confirm_drive_source(values, source):
+    """Drive-only questions after the folder is chosen; False sends the step back."""
+    name = source.remote_name
+    scope = drive_scope(name)
+    if drive_read_only(scope):
+        say(f'  ✓ Google Drive access is read-only ({scope}).', 'good')
+    else:
+        say(f'  ⚠ {name} is authorized with scope "{scope or "drive"}" (read and write).', 'warn')
+        say('    Erawan only reads a source, but this token could change or')
+        say('    delete Drive files if another tool used it.')
+        say('    Create a read-only remote for backups instead:')
+        say(f'      erawan drive configure --name {name}-ro')
+        if not yes_no(f'Continue with {name} anyway?', False):
+            return False
+    identifier = source.folder_id()
+    shown = identifier if len(identifier) <= 12 else f'{identifier[:5]}…{identifier[-3:]}'
+    say(f'  ✓ Bound to Drive folder ID {shown}; a different account or', 'good')
+    say('    folder under the same remote name will stop a resumed job.')
+    while True:
+        docs = ask('Google Docs, Sheets and Slides (skip/export)',
+                   values.get('drive_docs') or 'skip').lower()
+        if docs in GoogleDriveSource.DOCS_MODES:
+            break
+        say('  ✗ Enter skip or export.', 'bad')
+    say('  skip   lists them in the plan and copies none (default)')
+    say('  export copies docx/xlsx/pptx exports; these cannot be verified')
+    say('         against Drive and are reported separately')
+    say('  Shortcuts are not followed. Trashed files are not listed.')
+    values['drive_docs'] = source.docs = docs
+    return True
+
+
+def wizard_source(values):
+    """The job's source object, carrying the Drive document mode when it has one."""
+    return source_from_location(values['source'], drive_docs=values.get('drive_docs'))
+
+
 def choose_source(values):
     heading(3, 'Source directory')
     while True:
@@ -589,6 +684,7 @@ def choose_source(values):
         choice = interactive_menu('3/7 · Source directory',
                                   ['Enter or edit a local path', 'Browse directories…',
                                    'Existing rclone remote directory',
+                                   'Google Drive…',
                                    'Docker container path…'])
         if choice == 1:
             picked = pick_directory(values.get('source') or str(Path.home()))
@@ -607,6 +703,13 @@ def choose_source(values):
             if not picked:
                 picked = ask('Remote source directory', remote + ':')
         if choice == 3:
+            remote = choose_drive_remote()
+            if remote is None:
+                continue
+            picked = pick_directory(remote + ':')
+            if not picked:
+                picked = ask('Remote source directory', remote + ':')
+        if choice == 4:
             from browser import running_containers
             names = running_containers()
             if not names:
@@ -622,7 +725,7 @@ def choose_source(values):
                 picked = ask('Absolute source path in container', f'docker://{container}/')
         entered = picked or ask('Source directory', values.get('source'))
         try:
-            source = source_from_location(entered)
+            source = source_from_location(entered, drive_docs=values.get('drive_docs'))
         except (OSError, RuntimeError, ValueError) as exc:
             say(f'  ✗ {exc}', 'bad')
             continue
@@ -644,12 +747,22 @@ def choose_source(values):
             '  ✓ Source is a mount point.' if source.is_mount() else
             '  ⚠ Source is not itself a mount point.',
             'good' if isinstance(source, RemoteSource) or source.is_mount() else 'warn')
+        if isinstance(source, GoogleDriveSource):
+            try:
+                accepted = confirm_drive_source(values, source)
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+                say(f'  ✗ {exc}', 'bad')
+                continue
+            if not accepted:
+                continue
+        else:
+            values.pop('drive_docs', None)
         return
 
 
 def choose_job(values):
     heading(4, 'Job and copy settings')
-    source = source_from_location(values['source'])
+    source = wizard_source(values)
     suggested = re.sub(r'[^A-Za-z0-9_-]+', '-', source.name).strip('-') or 'backup'
     while True:
         job = ask('Job name', values.get('job') or suggested)
@@ -780,7 +893,7 @@ def choose_resume(values):
         from catalog_revision import assert_ready
         assert_ready(state)
         binding = json.loads((state / 'job.json').read_text())
-        source = source_from_location(binding['source'])
+        source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'))
         dest = binding['destination']
         excludes = Path(binding['exclusion_file'])
         named = (bool(re.fullmatch(r'[A-Za-z0-9_-]+', state.name)) and
@@ -795,6 +908,7 @@ def choose_resume(values):
     values.update(mode='resume', job=state.name if named else None,
                   state=str(state), state_dir=None if named else str(state),
                   source=str(source), dest=dest, exclude=str(excludes),
+                  drive_docs=binding.get('drive_docs'),
                   remote=None if Path(dest).is_absolute() or is_docker(dest) or dest.startswith('ssh://') else dest.split(':', 1)[0],
                   bucket=None if Path(dest).is_absolute() or is_docker(dest) or dest.startswith('ssh://') else
                   dest.split(':', 1)[1].split('/', 1)[0],
@@ -1155,7 +1269,7 @@ def verify(values):
         failures.append('rclone is missing from PATH.')
     if all(key in values for key in ('source', 'state', 'exclude', 'dest')):
         try:
-            validate_job_arguments(source_from_location(values['source']), Path(values['state']),
+            validate_job_arguments(wizard_source(values), Path(values['state']),
                                    Path(values['exclude']), values['dest'],
                                    values.get('require_mount', False),
                                    destination_mount=(Path(values['dest_mount']) if
@@ -1274,6 +1388,8 @@ def commands(values):
         options.append(['--require-mount'])
     if values.get('dest_mount'):
         options.append(['--dest-mount', values['dest_mount']])
+    if values.get('drive_docs'):
+        options.append(['--drive-docs', values['drive_docs']])
     for key in ('one_file_system', 'min_size', 'max_size', 'min_age', 'max_age',
                 'max_prune_files', 'max_prune_bytes', 'transfers', 'checkers', 'bwlimit',
                 'quarantine_days', 'chunk_size', 'upload_concurrency'):
@@ -1357,6 +1473,8 @@ def plan_command(values):
     else:
         options += ['--source', values['source'], '--dest', values['dest'],
                     '--exclude-file', values['exclude']]
+        if values.get('drive_docs'):
+            options += ['--drive-docs', values['drive_docs']]
         for key in ('one_file_system', 'min_size', 'max_size', 'min_age', 'max_age'):
             value = values.get('options', {}).get(key)
             if value is True:

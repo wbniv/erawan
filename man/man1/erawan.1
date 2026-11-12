@@ -53,9 +53,11 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --accept-fidelity-loss ]
 .RI [ --accept-ssh-host-key " SHA256:FINGERPRINT" ]
 .RI [ --delete-source-after-verify ]
+.RI [ --drive-docs " skip|export" ]
 .br
 .B erawan backup plan
 .RI [ SOURCE " DEST" | --job " NAME" | --state-dir " DIR" ]
+.RI [ --drive-docs " skip|export" ]
 .RI [ --verify-mode " auto|size|hash|content" | --no-verify ]
 .RI [ --delete-source-after-verify | --no-delete-source-after-verify ]
 .RI [ --quarantine-days " N" ]
@@ -177,6 +179,14 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --cleanup " [" --apply ]]
 .RI [ --older-than " DURATION" ]
+.br
+.B erawan drive configure
+.RI [ --name " NAME" ]
+.RI [ --shared-drive " ID" ]
+.RI [ --root-folder-id " ID" ]
+.RI [ --client-id " ID" ]
+.RI [ --no-browser ]
+.RI [ --config-file " FILE" ]
 .br
 .B erawan r2 configure
 .BI --bucket " NAME"
@@ -582,6 +592,16 @@ even with retained parts. Soft cutoff finished the object; the rerun skipped it.
 Show or set whether a configured unmetered remote scans its size tree
 automatically. R2 and S3 require explicit per-scan confirmation.
 .TP
+.B drive configure
+Create a read-only rclone Google Drive remote (scope drive.readonly) for use as a
+backup source and check that it lists. Sign-in runs against a scratch
+configuration, so a failed attempt writes nothing; the finished remote is then
+added to the rclone configuration file with mode 0600. An existing remote name
+is refused. --shared-drive sets team_drive, --root-folder-id limits the remote
+to one folder, --client-id uses your own Google API client and prompts for its
+secret with hidden input, and --no-browser prints the rclone authorize command
+for another machine and reads the token it prints with hidden input.
+.TP
 .B r2 configure
 Prompt for Cloudflare R2 S3 credentials, write a private rclone remote
 configuration, and check bucket access. The bucket and token must exist first.
@@ -801,6 +821,19 @@ checks lengths only; hash may fall back to size when hashes are unavailable
 and is rejected for FTP. Content reads both byte streams and may incur
 download charges.
 .TP
+.BI --drive-docs " skip|export"
+Google Drive sources only. Skip, the default, lists Google Docs, Sheets and
+Slides in the plan and copies none. Export copies them as docx, xlsx and pptx;
+they are counted in no byte total, are not verified against Drive (an export is
+regenerated on every download) and are checked only for presence and a size
+above zero at the destination. status reports them on an Exported docs line.
+Fixed for the job; a rerun without the flag keeps the saved choice.
+.PP
+A Google Drive source is bound to the Drive folder's ID and stops a resumed job
+when it changes. Files with a repeated name in one folder, and Google documents
+unless exported, are omitted and listed by plan as SKIP_SOURCE. Shortcuts are not
+followed and trashed files are not listed.
+.TP
 .B --delete-source-after-verify
 Off by default. Available only for local sources. Force a full content check,
 then journal and remove unchanged source files. Other hard links outside the
@@ -911,6 +944,11 @@ erawan backup plan --source /data/photos \\
 erawan backup run --source /data/photos \\
   --dest sftp-home:/srv/backups/photos --verify-mode content
 
+erawan drive configure --name gdrive
+erawan backup plan gdrive:Photos/2026 r2:example-backup/photos-2026
+erawan backup run gdrive:Photos/2026 r2:example-backup/photos-2026 \\
+  --drive-docs export
+
 erawan settings size-scan sftp-home on
 
 erawan backup watch
@@ -941,6 +979,10 @@ successful adoption.
 .TP
 .I STATE/source-inventory.json
 Saved metadata inventory for a remote source; may contain private paths.
+.TP
+.I STATE/source-omitted.json
+Google Drive sources: paths left out at the source (documents, repeated names)
+with their reasons; may contain private paths.
 .TP
 .I STATE/status.json, STATE/rclone.log, STATE/runner.log
 Progress, transfer log, and runner log; these may contain private file names.

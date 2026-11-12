@@ -25,6 +25,7 @@ from docker_endpoint import host_path as docker_host_path, is_docker
 from locations import (backend_type, is_remote, join as location_join,
                        normalize as normalize_location, parent as location_parent,
                        remote_metadata)
+from remote_source import GoogleDriveSource
 from size_scan_policy import automatic as automatic_remote_size_scan
 
 
@@ -134,6 +135,16 @@ def list_local(location):
     return entries
 
 
+def drive_scan_options(location):
+    """RemoteScan keywords for a Google Drive location; none for any other remote."""
+    return {'drive': True} if backend_type(location) == 'drive' else {}
+
+
+def size_label(entry):
+    """A Google document has no size in Drive; say so instead of a dash."""
+    return 'no size' if entry.kind == 'document' else human_size(entry.size)
+
+
 def list_remote(location, run):
     result = run(['rclone', 'lsjson', '--no-mimetype', location])
     if result.returncode:
@@ -145,16 +156,21 @@ def list_remote(location, run):
     if not isinstance(objects, list):
         raise RuntimeError('The remote listing had an unexpected format')
     entries = []
-    object_store = backend_type(location) == 's3'
+    backend = backend_type(location)
+    drive = backend == 'drive'
+    object_store = backend == 's3'
     for item in objects:
         name = item.get('Name')
         if not isinstance(name, str):
             continue
         directory = bool(item.get('IsDir'))
         size = item.get('Size')
+        document = (drive and not directory and isinstance(size, int) and
+                    GoogleDriveSource.is_document(size))
         entries.append(Entry(name, directory,
-                             None if directory or not isinstance(size, int) else size,
+                             None if directory or document or not isinstance(size, int) else size,
                              remote_date(item.get('ModTime')),
+                             'document' if document else
                              'bucket' if item.get('IsBucket') else
                              'prefix' if directory and object_store else
                              'object' if object_store else
@@ -574,9 +590,9 @@ def draw_size_view(screen, snapshot, selected, focus_area, colors, top, bottom, 
         share = (item.size * 100 / snapshot.root.size) if snapshot.root.size else 0
         parent_share = parent_shares[scroll + row - top]
         label = ('  ' * min(depth, 6) + ('▸ ' if item.is_dir else '· ') + item.name)
-        value = ('—' if item.skipped else
+        value = ('—' if item.skipped else 'no size' if item.note == 'no size' else
                  ('≥' if item.incomplete else '') + human_size(item.size))
-        percent = '—' if value == '—' else f'{share:4.0f}%'
+        percent = '—' if value in ('—', 'no size') else f'{share:4.0f}%'
         show_bar = width < 80 or tree_width >= 48
         if show_bar:
             filled = min(8, round(parent_share * 8))
@@ -720,8 +736,8 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
                 item.size = None
         if auto_size_scan(pane) and pane.current not in size_snapshots:
             size_scan = (DockerScan(pane.current) if is_docker(pane.current) else
-                         RemoteScan(pane.current) if is_remote(pane.current) else
-                         LocalScan(pane.current))
+                         RemoteScan(pane.current, **drive_scan_options(pane.current))
+                         if is_remote(pane.current) else LocalScan(pane.current))
         if not refresh:
             # Keep a successful view visible while a refresh is in flight.
             pane.entries = pane_cache.get(pane.current, [])
@@ -760,6 +776,9 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
                                    human_size(completed_scan.result.root.size) +
                                    (f' · {completed_scan.result.skipped_count} skipped · partial'
                                     if completed_scan.result.skipped_count else '') +
+                                   (f' · {completed_scan.result.unsized_count:,} Google documents '
+                                    'have no size and count as 0 B'
+                                    if completed_scan.result.unsized_count else '') +
                                    ' · t focuses size tree')
             if task is not None and task.done.is_set():
                 completed = task
@@ -869,7 +888,7 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
                         label = entry.name + ('/' if entry.is_dir else '')
                         line = (f'{"❯" if index == pane.selected else " "} {entry_icon(entry)} '
                                 f'{fit_cells(label, 23 if show_size and width >= 80 else 31)} '
-                                f'{human_size(entry.size):>11}' +
+                                f'{size_label(entry):>11}' +
                                 ('' if show_size and width >= 80 else
                                  f'  {entry.modified:<16.16} {entry.kind}'))
                         draw(screen, row, 0, line, list_width,
@@ -919,7 +938,7 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
             elif mode == 'detail' and detail_entry is not None:
                 lines = [f'{entry_icon(detail_entry)} {safe_display(detail_entry.name)}',
                          f'Type: {detail_entry.kind}',
-                         f'Size: {human_size(detail_entry.size)}',
+                         f'Size: {size_label(detail_entry)}',
                          f'Modified: {detail_entry.modified}',
                          'Location:']
                 lines.extend(textwrap.wrap(safe_display(location_join(pane.current,
@@ -994,7 +1013,7 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
                     size_errors.pop(pane.current, None)
                     if size_scan is not None:
                         size_scan.cancel()
-                    size_scan = RemoteScan(pane.current)
+                    size_scan = RemoteScan(pane.current, **drive_scan_options(pane.current))
                     message = '◐ Scanning remote sizes · LIST requests may be billed · x cancels'
                 elif key in (27, 3, ord('q')):
                     message = 'Remote size scan not started.'

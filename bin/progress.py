@@ -325,12 +325,33 @@ def remaining_folder_summary(state):
             '  m review exact files and folders · b browse source']
 
 
+def export_text(exports):
+    """The Exported docs line: copied exports are only ever 'unverified'."""
+    total, present = exports['total'], exports.get('present')
+    if present is None:
+        return f'{total:,} to export · presence at destination not yet confirmed · unverified'
+    if present == total:
+        return f'{total:,} copied · present at destination · unverified'
+    return (f'{total:,} exported · {present:,} present at destination, '
+            f'{total - present:,} missing · unverified')
+
+
+def skipped_at_source_text(omitted):
+    """'Skipped at source: 41 Google docs · 12 duplicate names', or '' when nothing."""
+    labels = (('google document', 'Google docs'), ('duplicate name', 'duplicate names'))
+    parts = [f'{omitted[kind]["files"]:,} {label}' for kind, label in labels
+             if omitted and omitted.get(kind)]
+    return 'Skipped at source: ' + ' · '.join(parts) if parts else ''
+
+
 def route_lines(status):
     source = status.get('source') or 'unknown source'
     destination = status.get('destination') or 'unknown destination'
     destination_icon = ('🐳' if is_docker(destination) else
                         '💾' if Path(destination).is_absolute() else '☁')
-    source_icon = '🐳' if is_docker(source) else '📁'
+    source_icon = '🐳' if is_docker(source) else '☁' if status.get('drive_docs') else '📁'
+    if status.get('drive_docs'):
+        source += ' · Google Drive'
     phase = status.get('phase')
     if phase == 'starting':
         source_work, action = 'Cataloging source paths', 'PREPARE'
@@ -384,6 +405,7 @@ def phase_label(phase):
         'prune_paused': 'Destination deletion paused at configured limit',
         'quarantine_purge': 'Purging expired quarantine run folders',
         'verification_incomplete': 'Verification did not cover every selected file',
+        'confirm_exports': 'Confirming exported Google documents at the destination',
         'waiting_for_window': 'Waiting for the run window',
         'cap_reached': 'Daily cap reached',
     }.get(phase, phase.replace('_', ' '))
@@ -680,6 +702,9 @@ def display(state, folder_summary=None):
     else:
         lines = ['Building file catalog; path count not available yet']
 
+    exports = status.get('drive_exports')
+    if exports and exports.get('total'):
+        lines.append(f'Exported docs   {export_text(exports)}')
     lines.append(f'Phase: {phase_label(phase)}')
     if status.get('transport') == 'rsync':
         lines.append('SSH: ' + ('in-place writes' if status.get('rsync_inplace')
@@ -714,6 +739,9 @@ def display(state, folder_summary=None):
     lines.extend(window_lines(status))
     lines.extend(cap_lines(status))
     if verifying and scope and status.get('transport') != 'rsync':
+        # Exported Google documents have nothing to compare against, so they are
+        # not part of what verification can cover.
+        eligible = max(0, eligible - ((status.get('drive_exports') or {}).get('total') or 0))
         checked = min(eligible, check_stats['checked_files'] if check_stats else 0)
         lines.append(f'✓ Verified files  {progress_bar(checked / eligible if eligible else 1)} '
                      f'{checked / eligible if eligible else 1:5.1%}  {checked:,}/{eligible:,}')
@@ -799,6 +827,9 @@ def display(state, folder_summary=None):
     if folder_summary:
         lines.extend(['', *folder_summary])
     lines.extend(['', *route_lines(status)])
+    skipped = skipped_at_source_text(status.get('source_omitted'))
+    if skipped:
+        lines.append(skipped)
     active_files, history, deletions = recent_files(state / 'rclone.log')
     if phase in ('copy_batches', 'final_copy', 'verify_sizes',
                  'verify_hashes', 'verify_content') and active:

@@ -23,6 +23,7 @@ COMMANDS = {
     ('directories', 'duplicates'): ('folder_cli.py', ['duplicates']),
     ('directories', 'consolidate'): ('folder_cli.py', ['merge']),
     ('directories', 'report'): ('folder_cli.py', ['report']),
+    ('drive', 'configure'): ('configure_drive.py', []),
     ('r2', 'configure'): ('configure_r2.py', []),
     ('r2', 'create-bucket'): ('create_r2_bucket.py', []),
     ('settings', 'size-scan'): ('size_scan_policy.py', []),
@@ -46,6 +47,7 @@ HELP_LINES = (
     ('directories duplicates', 'Find identical files; --apply links or deletes reviewed copies'),
     ('directories consolidate', 'Review a union into KEEP; --apply copies and verifies'),
     ('directories report', 'Generate an HTML or JSON consolidation outcome report'),
+    ('drive configure', 'Configure a read-only rclone Google Drive remote'),
     ('r2 configure', 'Configure an rclone R2 remote'),
     ('r2 create-bucket', 'Create an R2 bucket after explicit confirmation'),
     ('settings size-scan', 'Set automatic size scans for an unmetered remote'),
@@ -74,6 +76,8 @@ def show_help(group=None):
                   'file at a time; then the job waits for the next day.')
             print('backup run --chunk-size 16MiB --upload-concurrency 8 shapes S3 multipart '
                   'uploads; memory is transfers x chunk x concurrency.')
+            print('backup run --drive-docs export copies Google Docs, Sheets and Slides from '
+                  'a Google Drive source as docx, xlsx and pptx; they are not verified.')
         print(f'Use erawan {group} COMMAND --help for options.')
 
 
@@ -84,7 +88,7 @@ def main():
     group = sys.argv[1]
     if group == 'wizard':
         filename, initial_args, rest = 'wizard.py', [], sys.argv[2:]
-    elif group in ('backup', 'directories', 'r2', 'settings'):
+    elif group in ('backup', 'directories', 'drive', 'r2', 'settings'):
         if len(sys.argv) == 2 or sys.argv[2] in ('-h', '--help'):
             show_help(group)
             return 0 if len(sys.argv) > 2 else 2

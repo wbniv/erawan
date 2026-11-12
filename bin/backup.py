@@ -30,7 +30,7 @@ from locations import backend_type, destination_error, is_remote, remote_metadat
 from docker_endpoint import DockerEndpointChanged
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
-from remote_source import DockerSource, RemoteSource, source_from_location
+from remote_source import DockerSource, GoogleDriveSource, RemoteSource, source_from_location
 from catalog_revision import (active_revision, atomic_json, catalog_names,
                               clean_committed_proposal, recover_adoption,
                               snapshot_metadata)
@@ -339,6 +339,35 @@ def verification_command(common, source, dest, include_file, *, mode):
     flags = {'size': ['--size-only'], 'hash': [], 'content': ['--download']}[mode]
     return common + ['check', '--one-way', '--no-traverse'] + flags + [
         '--files-from0', str(include_file), transfer_path(source), transfer_path(dest)]
+
+
+def source_flags(source):
+    """Backend flags every rclone command of the job needs for this source."""
+    return source.source_flags() if isinstance(source, RemoteSource) else []
+
+
+EXPORT_NOTE = 'not verified against Drive (each export differs byte for byte)'  # plan M-6
+
+
+def confirm_exports(state, destination, names):
+    """Names among ``names`` that are missing or empty at the destination.
+
+    Google document exports have no checksum to compare, so the most Erawan can
+    state is that each one exists and has bytes.
+    """
+    write_list(state / 'exports.nul', names)
+    result = subprocess.run(['rclone', 'lsjson', '--files-only', '--no-modtime',
+                             '--no-mimetype', '--files-from0', str(state / 'exports.nul'),
+                             destination], stdin=subprocess.DEVNULL, capture_output=True,
+                            timeout=600, check=False)
+    if result.returncode:
+        raise RuntimeError('Cannot list the exported documents at the destination: ' +
+                           result.stderr.decode('utf-8', 'replace').strip()[:300])
+    try:
+        sizes = {item['Path']: item.get('Size', 0) for item in json.loads(result.stdout)}
+    except (UnicodeError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError('Cannot read the destination listing of exported documents') from exc
+    return [name for name in names if not sizes.get(name, 0) > 0]
 
 
 def transfer_path(value):
@@ -1174,6 +1203,9 @@ def check_job_binding(state, source, dest, excludes, require_mount,
             if not identity:
                 raise ValueError(f'Configured rclone source remote not found: {name}')
             binding['source_remote_identity'] = identity
+        if isinstance(source, GoogleDriveSource):
+            binding['source_drive_folder_id'] = source.folder_id()
+            binding['drive_docs'] = source.docs
     if is_docker(dest):
         binding['destination_docker_identity'] = docker_binding(dest)
     if is_remote(dest):
@@ -1185,6 +1217,15 @@ def check_job_binding(state, source, dest, excludes, require_mount,
     if path.exists():
         previous = json.loads(path.read_text())
         if previous != binding:
+            saved_folder = previous.get('source_drive_folder_id')
+            if (saved_folder is not None and
+                    saved_folder != binding.get('source_drive_folder_id')):
+                raise EndpointChanged(
+                    f'Source Drive folder changed; {state} belongs to a different backup job.\n'
+                    f'  Saved folder ID   {saved_folder}\n'
+                    f'  Current folder ID {binding.get("source_drive_folder_id")}  ({source})\n'
+                    '  The remote now points at another account, shared drive or folder.\n'
+                    '  Restore the original sign-in, or create a new job for this one.')
             if previous.get('source_remote_identity') != binding.get('source_remote_identity'):
                 raise EndpointChanged(
                     f'Source remote endpoint changed; {state} belongs to a different backup job')
@@ -1603,6 +1644,11 @@ def main():
                         default='auto', help='auto: content for local destinations, available hashes for cloud; or choose a level')
     parser.add_argument('--delete-source-after-verify', action='store_true',
                         help='remove source files after a full content comparison; default: off')
+    parser.add_argument('--drive-docs', choices=GoogleDriveSource.DOCS_MODES,
+                        help='Google Drive source only: skip lists Google Docs, Sheets and '
+                             'Slides in the plan and copies none (default); export copies '
+                             'docx, xlsx and pptx exports, which cannot be verified against '
+                             'Drive and are reported separately. Fixed for the job')
     args = parser.parse_args()
     if args.transfers is not None and args.transfers < 1:
         parser.error('--transfers must be positive')
@@ -1660,6 +1706,8 @@ def main():
         parser.error(str(exc))
     if isinstance(source, RemoteSource) and args.delete_source_after_verify:
         parser.error('--delete-source-after-verify is unavailable for remote sources')
+    if args.drive_docs and not isinstance(source, GoogleDriveSource):
+        parser.error('--drive-docs applies only to a Google Drive source')
     if args.verify_mode == 'hash' and (backend_type(args.dest) == 'ftp' or
                                         (isinstance(source, RemoteSource) and
                                          backend_type(source) == 'ftp')):
@@ -1675,6 +1723,12 @@ def main():
             binding = state / 'job.json'
             args.one_file_system = (bool(json.loads(binding.read_text()).get('one_file_system'))
                                     if binding.exists() else False)
+        if isinstance(source, GoogleDriveSource):
+            # The mode is fixed with the job: a rerun without the flag keeps it.
+            saved_binding = state / 'job.json'
+            source.docs = (args.drive_docs or
+                           (json.loads(saved_binding.read_text()).get('drive_docs')
+                            if saved_binding.exists() else None) or 'skip')
     except (OSError, ValueError, KeyError) as exc:
         parser.error(str(exc))
     saved_options_path = state / 'options.json'
@@ -1948,6 +2002,18 @@ def main():
                                one_file_system=args.one_file_system, filters=filters)
         originals = [original_path(name, source) for name in catalog]
         track_attributes = not isinstance(source, RemoteSource) or isinstance(source, DockerSource)
+        unsized = source.unsized_paths() if isinstance(source, RemoteSource) else set()
+        if isinstance(source, GoogleDriveSource):
+            summary = source.omitted_summary()
+            status(state, drive_docs=source.docs, source_omitted=summary or None,
+                   drive_exports={'total': len(unsized), 'present': None} if unsized else None)
+            listed = len(source.inventory) + sum(item['files'] for item in source.omitted.values())
+            log(state, f'Remote source inventory: {listed:,} objects')
+            if unsized:
+                log(state, f'Google documents: {len(unsized):,} will be exported (docx, xlsx, pptx)')
+            for kind, counts in summary.items():
+                log(state, f'Skipped at source: {counts["files"]:,} files, {kind} '
+                    f'({counts["names"]:,} names)')
         directory_before = {}
         changed_directory_keys = set()
         status(state, phase='fidelity_preflight')
@@ -2030,6 +2096,7 @@ def main():
                   '--transfers', str(transfers), '--checkers', str(checkers)]
         if args.one_file_system:
             common.append('--one-file-system')
+        common.extend(source_flags(source))
         if options.get('bwlimit'):
             common.extend(['--bwlimit', options['bwlimit']])
         log(state, f'Batch catalog: {total} paths; resuming at {index}')
@@ -2196,6 +2263,23 @@ def main():
                         status(state, phase='retrying_prune')
                         time.sleep(60)
                         continue
+                exports = [name for name in included if name in unsized]
+                if exports:
+                    status(state, phase='confirm_exports')
+                    missing = confirm_exports(state, transfer_path(args.dest), exports)
+                    status(state, drive_exports={'total': len(exports),
+                                                 'present': len(exports) - len(missing)})
+                    if missing:
+                        raise VerificationIncomplete(
+                            f'{len(missing)} of {len(exports)} exported Google documents are '
+                            f'missing or empty at the destination (first: {missing[0]}); '
+                            'refusing to mark the job complete')
+                    log(state, f'Exported documents: {len(exports):,} copied, 0 failed; '
+                        f'{EXPORT_NOTE}')
+                verified_names = [name for name in included if name not in unsized]
+                if exports:
+                    write_list(state / 'verify.nul', verified_names)
+                verify_manifest = state / ('verify.nul' if exports else 'include.nul')
                 if args.verify:
                     source_snapshot = (snapshot_source_files(source, included)
                                        if args.delete_source_after_verify else None)
@@ -2209,7 +2293,7 @@ def main():
                     check_log_offset = (state / 'rclone.log').stat().st_size
                     result = run_phase(state, verify_phase,
                                        verification_command(common, source, args.dest,
-                                                            state / 'include.nul', mode=verification_mode),
+                                                            verify_manifest, mode=verification_mode),
                                        excludes, raw, destination_guard,
                                        limit=limit.by_runner() if limit else None)
                     if result == 'changed':
@@ -2223,9 +2307,9 @@ def main():
                         time.sleep(60)
                         continue
                     require_matching_count(state / 'rclone.log', check_log_offset,
-                                           len(included))
+                                           len(verified_names))
                     journal_verified_files(state, source, args.dest,
-                                           state / 'include.nul', verify_phase)
+                                           verify_manifest, verify_phase)
                 if excludes.read_bytes() != raw:
                     continue
                 if track_attributes:

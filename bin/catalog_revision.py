@@ -100,7 +100,8 @@ def archive_current(state, number):
     folder = state / 'catalog-revisions' / f'{number:06d}'
     folder.mkdir(parents=True, exist_ok=True)
     for name in ('all.nul', 'catalog-metadata.json', 'cursor.txt',
-                 'status.json', 'source-inventory.json', 'skipped-mounts.json',
+                 'status.json', 'source-inventory.json', 'source-omitted.json',
+                 'skipped-mounts.json',
                  'options.json', 'include.nul', 'exclude.nul',
                  'pruned-exclusion-version.txt'):
         source = state / name
@@ -143,6 +144,8 @@ def recover_adoption(state):
     if proposal['filters'].get('reference_time') is not None:
         options['reference_time'] = proposal['filters']['reference_time']
     atomic_json(options_path, options)
+    if proposal.get('source_omitted') is not None:
+        atomic_json(state / 'source-omitted.json', proposal['source_omitted'])
     if proposal.get('source_inventory') is not None:
         atomic_json(state / 'source-inventory.json', proposal['source_inventory'])
     if proposal.get('skipped_mounts') is not None:
