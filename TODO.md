@@ -27,7 +27,7 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
-- [T4] **Google Drive as a backup source** — bind the Drive folder, report Google documents and duplicate names without copying them, skip shortcuts, add `erawan drive configure` (read-only) and a wizard route. T4: the first step measures rclone's Drive behaviour and its results can change the design. [plan](docs/plans/2026-11-12-google-drive-source.md)
+- [wip T4] **Google Drive as a backup source** <!-- agent:a0e0f39251a76920d --> — bind the Drive folder, report Google documents and duplicate names without copying them, skip shortcuts, add `erawan drive configure` (read-only) and a wizard route. T4: the first step measures rclone's Drive behaviour and its results can change the design. Dispatched to Sonnet @ high on 2026‑11‑12 at Will's request, for Phases 1 to 3 on the plan's unmeasured rclone assumptions; Phase 0 still needs a browser sign‑in. [plan](docs/plans/2026-11-12-google-drive-source.md)
 
 ## Watch
 
