@@ -27,7 +27,6 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
-- [verify T4] **Google Drive as a backup source** — implemented, and 9 of the plan's 11 verification steps are recorded against a real Drive (five bugs found and fixed). Left: two hand-made shortcuts in `erawan-fixture/shortcuts` for M‑4, and an interactive walk through the wizard route. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T3] **Make an own Google API client the expected Drive route** — rclone warns that its shared Drive client ID is being retired during 2026, so `erawan drive configure` without `--client-id` will stop working. T3: needs a decision on how the setup guides someone through creating a client, then wizard, docs and tests. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
@@ -44,6 +43,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
+- ✅ 2026-11-12 — [drive-source] Google Drive as a read-only backup source, verified on a real Drive. See [plan](docs/plans/2026-11-12-google-drive-source.md).
 - ✅ 2026-11-12 — [drive-secrets] `erawan drive configure` keeps the client secret and token out of rclone's arguments. See [plan](docs/plans/2026-11-12-google-drive-source.md).
 
 

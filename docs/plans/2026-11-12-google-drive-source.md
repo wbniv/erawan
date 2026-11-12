@@ -335,7 +335,26 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
     plan rc=0
     ```
 
-    **PASS** for documents and duplicate names (2026‑11‑12; unrelated header and `VERIFY` rows omitted). The shortcut part of this step is **not shown**, because the fixture has no shortcuts.
+    **PASS** for documents and duplicate names (2026‑11‑12; unrelated header and `VERIFY` rows omitted). The fixture had no shortcuts at that point, so the shortcut part was rerun later:
+
+    ```
+    $ bin/erawan backup plan erawan-test-drive:erawan-fixture /dev/shm/erawan-drive-verify/plan-check
+    COPY_OR_SKIP	2 files	36 source bytes
+    SKIP_SOURCE	4 files	0 source bytes	size unknown for 2
+      google document, not copied	2 files	(no size or hash in Drive)
+      duplicate name in folder	2 files	(1 names; Drive allows repeats)
+    Shortcuts are not followed. Trashed files are not listed.
+    SIZE_BYTES	ACTION	PATH	REASON
+    42	SKIP_SOURCE	dupes/same.txt	duplicate name in folder (2 files)
+    24	VERIFY	regular/nested/deep.txt	after copy or remote equality check
+    24	COPY_OR_SKIP	regular/nested/deep.txt	remote equality unknown
+    12	VERIFY	regular/hello.txt	after copy or remote equality check
+    12	COPY_OR_SKIP	regular/hello.txt	remote equality unknown
+    -	SKIP_SOURCE	docs/Budget.xlsx	google document, not copied
+    -	SKIP_SOURCE	docs/Notes.docx	google document, not copied
+    ```
+
+    **PASS** for shortcuts (2026‑11‑12; header rows omitted). With `shortcuts/link-to-outside` and `shortcuts/link-to-hello` in the fixture, the counts are unchanged and no `shortcuts/` row appears.
 
 7. Run it to a local destination: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture`. It ends verified, and `find /tmp/erawan-drive-dest/fixture -type f | wc -l` equals the fixture's regular-file count.
 
@@ -387,6 +406,39 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
     **PASS** (2026‑11‑12), on the second attempt. The first attempt copied both exports and then reported them missing; that is fixed (see below).
 
 10. Open the wizard, `erawan wizard`, choose **Google Drive…** and pick the fixture folder. The printed `plan` and `run` commands match steps 6 and 7.
+
+    ```
+    ╭─ 🧙 Erawan wizard · 3/8 · Source directory ────────
+      Google Drive remotes: erawan-test-drive (read-only)
+      Configured source remote [erawan-test-drive]:
+      ✓ Readable directory: erawan-test-drive:erawan-fixture
+      ✓ Source is a configured remote.
+      ✓ Google Drive access is read-only (drive.readonly).
+      ✓ Bound to Drive folder ID 1Ka3L…G8s; a different account or
+        folder under the same remote name will stop a resumed job.
+      Google Docs, Sheets and Slides (skip/export) [skip]:
+      Shortcuts are not followed. Trashed files are not listed.
+    …
+    ╭─ 🧙 Erawan wizard · 8/8 · Review and print command ────────
+      Source          erawan-test-drive:erawan-fixture
+      Destination     /dev/shm/erawan-drive-verify/wizard
+      Job             erawan-fixture
+      ✓ Ready to run after the local mount check.
+      Print command? (Enter/:retry) [yes]:
+      Run from this directory: /home/will/erawan
+    # Read-only action preview
+    ./bin/erawan backup plan --source erawan-test-drive:erawan-fixture --dest /dev/shm/erawan-drive-verify/wizard --exclude-file /home/will/erawan-fixture.exclude --drive-docs skip
+    # Run command
+    ./bin/erawan backup run --job erawan-fixture \
+      --source erawan-test-drive:erawan-fixture \
+      --dest /dev/shm/erawan-drive-verify/wizard \
+      --exclude-file /home/will/erawan-fixture.exclude \
+      --dest-mount /dev/shm \
+      --drive-docs skip
+    ```
+
+    **PASS** (2026‑11‑12), transcribed from Will's screenshots of his own run. The commands name the same source as steps 6 and 7 and carry `--drive-docs skip`; they differ in the destination (a tmpfs path, as in step 7) and in the wizard's own `--job`, `--exclude-file` and `--dest-mount`. Two things came out of the walk-through and are fixed: the wizard asked whether to skip or export Google documents (shown above; removed in `1831431`, it now states the default and names `--drive-docs export`), and the selected menu row was unreadable in Konsole (`7b7a1b0`).
+
 11. Check the help smoke tests: `erawan drive configure --help; erawan backup run --help | grep drive-docs`. Both exit 0 and show the new options.
 
     ```
@@ -400,10 +452,6 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
     ```
 
     **PASS** (2026‑11‑12).
-
-### Still open
-
-- **Step 10:** the wizard route has not been walked through interactively.
 
 ### Bugs found by running against a real Drive, all fixed with tests
 
