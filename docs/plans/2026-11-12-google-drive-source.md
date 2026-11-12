@@ -1,6 +1,6 @@
 # Google Drive as a backup source
 
-**Status:** plan, not started (2026‑11‑12). Nothing in `bin/` has changed.
+**Status:** Phases 1 to 3 implemented and merged (2026‑11‑12, merge `6f18ba1`); **not verified against a real Drive**. Phase 0's measurements have not been run, so the code rests on the unmeasured rclone assumptions listed under **Implementation notes**.
 
 ## Context
 
@@ -151,7 +151,7 @@ sequenceDiagram
     R-->>E: rows
     E->>E: write inventory and omitted list
     E->>R: copy --files-from0, then check
-    U->>E: erawan backup run --job NAME (resume)
+    U->>E: erawan backup run gdrive:Photos DEST (resume)
     E->>R: lsjson --stat gdrive:Photos
     R-->>E: folder ID
     alt same ID
@@ -184,6 +184,32 @@ The wizard's source step: no Drive remote yet, a read-only remote with a folder 
 `plan`, `run`, `status` and the browser: a plan with omitted documents and duplicate names, a run with exports reported apart from verified files, three error cases (folder changed on resume, a folder with nothing to copy, an expired sign-in), and the 80‑column watch view. Decision to make here: whether omitting every copy of a duplicated name is right, or whether the job should refuse to start.
 [Open the interactive mockup](2026-11-12-google-drive-source/plan-drive-source.html).
 
+## Implementation notes
+
+Recorded when the work merged on 2026‑11‑12. The full suite on the branch gave `424 passed, 10 skipped, 111 subtests passed`; 7 of the skips are the live Drive tests.
+
+**Phase 0 was skipped, not passed.** It needs a browser sign-in to a throwaway Google account. The live test `tests/test_drive_live.py` exists and has never run. Each unmeasured assumption is kept in one place:
+
+| Assumption | Where it lives |
+|---|---|
+| M‑1: a Google document lists with a size below 0 | `GoogleDriveSource.is_document`, `bin/remote_source.py` |
+| M‑2: duplicate names come back as repeated `Path` rows | `GoogleDriveSource.admit`, `bin/remote_source.py` |
+| M‑3: `lsjson --stat` returns the folder `ID`, including for the root | `drive_folder_id`, `bin/locations.py` |
+| M‑4: `--drive-skip-shortcuts` hides shortcuts from listing, copy and check | `GoogleDriveSource.SKIP_SHORTCUTS` |
+| M‑5: `config create … scope drive.readonly` runs the sign-in and accepts `config_token` | `create_command`, `bin/configure_drive.py` |
+| M‑6: two exports of one document differ byte for byte | `EXPORT_NOTE`, `bin/backup.py` |
+| M‑7: a `drive.readonly` token cannot write | only in the live test |
+| `--drive-export-formats docx,xlsx,pptx` keeps listed names equal to copied names | `GoogleDriveSource.EXPORT_FORMATS` |
+| `rclone lsjson --files-from0` works on the destination | `confirm_exports`, `bin/backup.py` |
+
+**Differences from the plan as first written:**
+
+- This plan's verification steps and resume diagram used `erawan backup run --job NAME` alone. The runner rejects that (`Provide SOURCE DEST or both --source and --dest`), so a resume repeats the same `SOURCE DEST`. The steps and diagram now say so.
+- `erawan drive configure` signs in against a scratch rclone config and merges the remote into the real one only after a listing works. That is how a failed sign-in leaves nothing behind.
+- The shortcut flag is not passed by `directories browse` or the size scan, only by backup jobs. Adding it changed command lines that existing tests pin.
+- With `--client-id` or `--no-browser`, the client secret and the token reach rclone as command-line arguments, so other local users can see them while rclone runs. This is a known weakness, tracked in `TODO.md`.
+- An exported Google Drawing, or any document with no `docx`, `xlsx` or `pptx` form, is untested.
+
 ## Out of scope
 
 - **Drive as a destination.** Writing needs a writable scope, upload quota handling and duplicate-safe uploads; a separate plan.
@@ -204,7 +230,7 @@ The wizard's source step: no Drive remote yet, a read-only remote with a folder 
 5. Run the live measurements: `ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q tests/test_drive_live.py -v`. M‑1 to M‑7 each print their observed value and pass.
 6. Preview the fixture: `erawan backup plan erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture`. The summary shows the fixture's known counts for `google document, not copied` and `duplicate name in folder`, and no shortcut target appears in the rows.
 7. Run it to a local destination: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture`. It ends verified, and `find /tmp/erawan-drive-dest/fixture -type f | wc -l` equals the fixture's regular-file count.
-8. Point the same remote name at another folder with `rclone config update erawan-test-drive root_folder_id OTHER_ID`, then `erawan backup run --job drive-fixture; echo "rc=$?"`. It stops with `Source Drive folder changed`, prints both IDs, and copies nothing. Restore the setting afterwards.
+8. Point the same remote name at another folder with `rclone config update erawan-test-drive root_folder_id OTHER_ID`, then `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture; echo "rc=$?"`. It stops with `Source Drive folder changed`, prints both IDs, and copies nothing. Restore the setting afterwards.
 9. Run the fixture with exports: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/export --job drive-export --drive-docs export`, then `erawan backup status --job drive-export`. The exports exist at the destination and status shows them as copied and not verified, outside the verified count.
 10. Open the wizard, `erawan wizard`, choose **Google Drive…** and pick the fixture folder. The printed `plan` and `run` commands match steps 6 and 7.
 11. Check the help smoke tests: `erawan drive configure --help; erawan backup run --help | grep drive-docs`. Both exit 0 and show the new options.

@@ -2,7 +2,7 @@
 
 **Status:** plan, not started (2026‑11‑12). Nothing in `bin/` has changed for this plan.
 
-**Depends on:** [Google Drive as a backup source](2026-11-12-google-drive-source.md), which is being implemented. This plan reuses that plan's `drive_folder_id` helper, its Drive entries in `IDENTITY_KEYS`, and its `erawan drive configure` command. Start this one after that work is merged.
+**Depends on:** [Google Drive as a backup source](2026-11-12-google-drive-source.md), which is implemented and merged but not yet verified against a real Drive. This plan reuses that plan's `drive_folder_id` helper, its Drive entries in `IDENTITY_KEYS`, and its `erawan drive configure` command. Start this one after that plan's Phase 0 measurements pass.
 
 ## Context
 
@@ -177,7 +177,7 @@ sequenceDiagram
     E->>R: dedupe identical copies
     R->>G: move extra copies to trash
     E->>E: journal removals in events.jsonl
-    U->>E: erawan backup run --job NAME
+    U->>E: erawan backup run SOURCE DEST (rerun)
 ```
 
 Commands each step runs:
@@ -226,9 +226,9 @@ The wizard's destination step: no writable Drive remote yet, a remote limited to
 6. Preview a small local job: `erawan backup plan tests/fixtures erawan-test-drive-dest:erawan-dest-check`. The summary shows Drive free space, the daily limit line, the trash line, `4 transfers, 8 checkers` and checksum verification.
 7. Run it: `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss`. It ends verified by checksum, and `rclone lsf -R --files-only erawan-test-drive-dest:erawan-dest-check | wc -l` equals `find tests/fixtures -type f | wc -l`.
 8. Exclude one copied file in the job's `exclude.txt`, rerun the job, then `erawan backup deletions --job drive-dest-check`. The file is reported as moved to Drive trash, and `rclone lsf --drive-trashed-only -R erawan-test-drive-dest:erawan-dest-check` lists it.
-9. Create a duplicate on purpose with `rclone copyto tests/fixtures/quarantine-object-store.log erawan-test-drive-dest:erawan-dest-check/dup.log` run twice with `--no-check-dest`, then `erawan backup run --job drive-dest-check; echo "rc=$?"`. It prints the duplicates pause and `rc=3`.
+9. Create a duplicate on purpose with `rclone copyto tests/fixtures/quarantine-object-store.log erawan-test-drive-dest:erawan-dest-check/dup.log` run twice with `--no-check-dest`, then `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss; echo "rc=$?"`. It prints the duplicates pause and `rc=3`.
 10. Preview and apply the cleanup: `erawan backup duplicates --job drive-dest-check`, then the same with `--cleanup --apply`, then rerun the job. The preview changes nothing, the apply leaves one `dup.log`, and the rerun completes.
-11. Delete and recreate the destination folder with `rclone purge` and `rclone mkdir`, then `erawan backup run --job drive-dest-check; echo "rc=$?"`. It stops with `Destination Drive folder changed`, prints both IDs and copies nothing.
+11. Delete and recreate the destination folder with `rclone purge` and `rclone mkdir`, then `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss; echo "rc=$?"`. It stops with `Destination Drive folder changed`, prints both IDs and copies nothing.
 12. Refuse a read-only remote: `erawan backup plan tests/fixtures erawan-test-drive:erawan-dest-check; echo "rc=$?"`. It names the scope, prints the configure command, and the exit code is not 0.
 13. Open the wizard, `erawan wizard`, choose **Google Drive** as the destination and the test remote. The printed `plan` and `run` commands match steps 6 and 7.
 14. Remove the fixture folder permanently: `rclone purge --drive-use-trash=false erawan-test-drive-dest:erawan-dest-check`, then `rclone lsf --drive-trashed-only -R erawan-test-drive-dest: | wc -l` prints 0.
