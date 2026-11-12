@@ -76,7 +76,7 @@ Omitted paths are saved beside the inventory as `source-omitted.json` and report
 
 It then lists the remote root to prove the token works, and prints the same "saved private rclone configuration" line as the R2 command. If sign-in fails, nothing is left in the rclone config.
 
-The wizard's source step gains a **Google Drive…** entry. With no Drive remote it runs the setup above. With one, it lists the Drive remotes and their scope, shows the bound folder ID, and asks the Google-documents question from Phase 3. A remote with a writable scope gets a warning and a default answer of **no**, with the command for a read-only remote.
+The wizard's source step gains a **Google Drive…** entry. With no Drive remote it runs the setup above. With one, it lists the Drive remotes and their scope, shows the bound folder ID, and states that Google documents are listed but not copied, naming `--drive-docs export` as the way to include them. It does not ask (Will, 2026‑11‑12: "seems weird it asks about google docs"); the first implementation did, with the explanation printed after the prompt. A remote with a writable scope gets a warning and a default answer of **no**, with the command for a read-only remote.
 
 ### Phase 3: opt-in export of Google documents
 
@@ -176,7 +176,7 @@ Commands each step runs:
 
 [![Wizard source step with the Google Drive route in four states](2026-11-12-google-drive-source/wizard-drive-source.png)](2026-11-12-google-drive-source/wizard-drive-source.html)
 
-The wizard's source step: no Drive remote yet, a read-only remote with a folder chosen, an existing remote that can write, and the setup command failing or running without a browser. Lines that are new are highlighted. Decisions to make here: the default of **no** for a writable remote, and whether the Google-documents question belongs in the wizard or only as a flag.
+The wizard's source step: no Drive remote yet, a read-only remote with a folder chosen, an existing remote that can write, and the setup command failing or running without a browser. Lines that are new are highlighted. Decision to make here: the default of **no** for a writable remote. The Google-documents question was removed from the wizard on 2026‑11‑12; it is a flag only.
 [Open the interactive mockup](2026-11-12-google-drive-source/wizard-drive-source.html).
 
 [![Plan, run and status output for a Drive source in four states](2026-11-12-google-drive-source/plan-drive-source.png)](2026-11-12-google-drive-source/plan-drive-source.html)
@@ -414,6 +414,8 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | A one-level Drive listing that took over 30 s crashed the run with a traceback | Drive listings get 180 s, and a timeout is reported as a slow or rate-limited remote |
 | The live write-probe check reported a file that did not exist | `rclone lsf --include` still lists folders; the check now passes `--files-only` |
 | Status said "2 duplicate names" for one name held by two files | Now reads "2 files with a duplicate name" |
+| The wizard asked skip or export for Google documents, and explained the choices after the prompt | The question is gone; the wizard states the default and names the flag |
+| The wizard sat silent for up to a minute while reading the folder ID | It now prints a line before the Drive call |
 
 **Speed.** With rclone's shared client ID, a six-object job took about four minutes per run, most of it Drive throttling. This is one more reason for the own-client item in `TODO.md`.
 

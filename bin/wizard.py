@@ -654,20 +654,24 @@ def confirm_drive_source(values, source):
         say(f'      erawan drive configure --name {name}-ro')
         if not yes_no(f'Continue with {name} anyway?', False):
             return False
+    # Drive calls can take half a minute each; say so instead of sitting silent.
+    say('  … Reading the folder ID from Google Drive (this can take a minute)')
     identifier = source.folder_id()
     shown = identifier if len(identifier) <= 12 else f'{identifier[:5]}…{identifier[-3:]}'
     say(f'  ✓ Bound to Drive folder ID {shown}; a different account or', 'good')
     say('    folder under the same remote name will stop a resumed job.')
-    while True:
-        docs = ask('Google Docs, Sheets and Slides (skip/export)',
-                   values.get('drive_docs') or 'skip').lower()
-        if docs in GoogleDriveSource.DOCS_MODES:
-            break
-        say('  ✗ Enter skip or export.', 'bad')
-    say('  skip   lists them in the plan and copies none (default)')
-    say('  export copies docx/xlsx/pptx exports; these cannot be verified')
-    say('         against Drive and are reported separately')
+    # No question here (Will, 2026-11-12: "seems weird it asks about google docs").
+    # The wizard states the default and names the flag that changes it; a job that
+    # already exports keeps doing so.
+    docs = values.get('drive_docs') if values.get('drive_docs') in GoogleDriveSource.DOCS_MODES \
+        else 'skip'
     say('  Shortcuts are not followed. Trashed files are not listed.')
+    if docs == 'export':
+        say('  Google Docs, Sheets and Slides are copied as docx/xlsx/pptx exports;')
+        say('  they cannot be verified against Drive and are reported separately.')
+    else:
+        say('  Google Docs, Sheets and Slides are listed in the plan but not copied.')
+        say('  To copy them as docx/xlsx/pptx, add --drive-docs export to the run command.')
     values['drive_docs'] = source.docs = docs
     return True
 

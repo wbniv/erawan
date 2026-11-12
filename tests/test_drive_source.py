@@ -753,21 +753,38 @@ class WizardTests(unittest.TestCase):
         self.assertIn('erawan drive configure --name old-drive-ro', said.getvalue())
         self.assertNotIn('drive_docs', values)
 
-    def test_a_read_only_remote_binds_the_folder_and_asks_about_documents(self):
+    def test_a_read_only_remote_binds_the_folder_and_states_the_document_default(self):
         values = {}
         said = io.StringIO()
         source = self.source()
         with patch.object(wizard, 'drive_scope', return_value='drive.readonly'), \
-             patch.object(wizard, 'ask', side_effect=['maybe', 'export']) as ask, \
+             patch.object(wizard, 'ask') as ask, \
              patch.object(GoogleDriveSource, 'folder_id',
                           return_value='1aBcDefghijklmnopqrstuvwx9Z'), \
              redirect_stderr(said):
             self.assertTrue(wizard.confirm_drive_source(values, source))
         text = said.getvalue()
         self.assertIn('Google Drive access is read-only (drive.readonly)', text)
+        self.assertIn('Reading the folder ID from Google Drive', text)
         self.assertIn('Bound to Drive folder ID 1aBcD…x9Z', text)
         self.assertIn('Shortcuts are not followed. Trashed files are not listed.', text)
-        self.assertEqual(ask.call_count, 2)
+        self.assertIn('listed in the plan but not copied', text)
+        self.assertIn('add --drive-docs export to the run command', text)
+        # Regression: the wizard does not ask about Google documents.
+        ask.assert_not_called()
+        self.assertEqual((values['drive_docs'], source.docs), ('skip', 'skip'))
+
+    def test_a_job_that_already_exports_keeps_exporting_without_a_question(self):
+        values = {'drive_docs': 'export'}
+        said = io.StringIO()
+        source = self.source()
+        with patch.object(wizard, 'drive_scope', return_value='drive.readonly'), \
+             patch.object(wizard, 'ask') as ask, \
+             patch.object(GoogleDriveSource, 'folder_id', return_value='1aBcDx9Z'), \
+             redirect_stderr(said):
+            self.assertTrue(wizard.confirm_drive_source(values, source))
+        ask.assert_not_called()
+        self.assertIn('copied as docx/xlsx/pptx exports', said.getvalue())
         self.assertEqual((values['drive_docs'], source.docs), ('export', 'export'))
 
     def test_printed_commands_carry_the_document_mode(self):
