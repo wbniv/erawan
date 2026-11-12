@@ -26,6 +26,7 @@ import time
 from urllib.parse import unquote
 
 import attribute_state
+import endpoint_defaults
 from locations import backend_type, destination_error, is_remote, remote_metadata, split_remote
 from docker_endpoint import DockerEndpointChanged
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
@@ -1825,12 +1826,10 @@ def main():
                           if destination_mount else None)
     docker_dest_identity = docker_binding(args.dest) if is_docker(args.dest) else None
     docker_dest_pid = docker_identity(args.dest)['pid'] if is_docker(args.dest) else None
-    verification_mode = ('none' if not args.verify else
-                         'content' if args.delete_source_after_verify else
-                         ('content' if destination_mount or
-                          isinstance(source, RemoteSource) or
-                          backend_type(args.dest) not in ('s3', '') else 'hash')
-                         if args.verify_mode == 'auto' else args.verify_mode)
+    verification_mode = endpoint_defaults.verification_mode(
+        args.verify_mode, dest=args.dest, source_remote=isinstance(source, RemoteSource),
+        local_mount=bool(destination_mount), verify=args.verify,
+        delete_source=args.delete_source_after_verify)
     def destination_guard():
         if destination_mount:
             check_local_destination(args.dest, destination_mount, destination_device)

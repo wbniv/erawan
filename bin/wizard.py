@@ -27,6 +27,7 @@ from remote_source import source_from_location
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import is_docker, normalize as docker_normalize, split as split_docker
 import windows
+import endpoint_defaults
 import multipart
 import rsync_transport
 from quarantine import destination_kind
@@ -1101,6 +1102,17 @@ def choose_schedule(values):
         choose_multipart(values)
 
 
+def effective_verification(values, mode):
+    """The level the runner will use for ``mode``; same rule as ``backup run``."""
+    source = values.get('source', '')
+    provider = values['provider']
+    # The provider fixes the type for these; other choices are read from the destination.
+    known = {'r2': 's3', 's3': 's3', 'ssh': '', 'docker': 'docker', 'local': 'local'}.get(provider)
+    return endpoint_defaults.verification_mode(
+        mode, dest=values.get('dest', ''), dest_type=known,
+        source_remote=is_remote(source) or is_docker(source), local_mount=provider == 'local')
+
+
 def is_s3(values):
     """R2, S3, or an existing remote of rclone type s3."""
     if values.get('provider') in ('r2', 's3'):
@@ -1198,9 +1210,7 @@ def choose_verification(values):
             break
         say('  ✗ FTP has no backend hashes; choose Full content or Size only.', 'bad')
         current = 'content'
-    effective = ('content' if values['provider'] in ('local', 'remote', 'docker') or
-                 is_remote(values.get('source', '')) or is_docker(values.get('source', '')) else 'hash') \
-        if mode == 'auto' else mode
+    effective = effective_verification(values, mode)
     if effective == 'hash' and values['provider'] == 'remote':
         say('  ⚠ This backend may have no common hash; choose content for a full readback.', 'warn')
     say(f'  Effective verification: {effective}', 'good' if effective == 'content' else 'warn')
@@ -1515,10 +1525,7 @@ def review(values):
     if values.get('dest_mount'):
         say(f'  {"Dest mount":15} {values["dest_mount"]}')
     mode = values.get('verify_mode', 'auto')
-    effective = ('content' if values['provider'] in ('local', 'remote', 'docker') or
-                 is_remote(values.get('source', '')) or is_docker(values.get('source', ''))
-                 else 'hash') \
-        if mode == 'auto' else mode
+    effective = effective_verification(values, mode)
     say(f'  {"Verification":15} {effective}' + (' (auto)' if mode == 'auto' else ''))
     if is_s3(values):
         memory_lines(values)
