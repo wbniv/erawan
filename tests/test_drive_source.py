@@ -1086,6 +1086,7 @@ elif rest[0] == 'lsf':
         for step in ('project named "erawan-backup"',
                      'https://console.cloud.google.com/projectcreate',
                      'billing account, organization or parent resource',
+                     'console stays on its previous project', 'pick "erawan-backup"',
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
                      'App name "Erawan backup"', 'audience "External"',
                      'https://www.googleapis.com/auth/drive.readonly',
