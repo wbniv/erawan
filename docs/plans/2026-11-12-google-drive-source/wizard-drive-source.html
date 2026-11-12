@@ -41,6 +41,7 @@
   .g { color: #3fb950; } .w { color: #d29922; } .r { color: #f85149; }
   .d { color: #8b949e; } .c { color: #58a6ff; } .n { background: #1f6feb33; color: #a5d6ff; }
   .sel { color: #e3b341; font-weight: 700; }
+  pre.tight { font-size: 11px; line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -50,24 +51,27 @@
   </header>
   <main>
     <div class="term">
-      <h2><b>A · Empty:</b> no Drive remote configured yet</h2>
+      <h2><b>A · Empty:</b> no Drive remote yet; own client by default, reused from another remote</h2>
 <pre>🧙 Erawan wizard · 3/7 · Source directory
-<span class="d">Use ↑/↓ or j/k to choose; Enter confirms. q quits.</span>
+<span class="sel">  ❯ Google Drive…</span>
 
-    Enter or edit a local path
-    Browse directories…
-    Existing rclone remote directory
-<span class="sel">  ❯ <span class="n">Google Drive…</span></span>
-    Docker container path…
-
-<span class="n">  No Google Drive remote is configured.</span>
-<span class="n">  Erawan reads a Drive source and never writes to it, so the new</span>
-<span class="n">  remote asks Google for read-only access (scope drive.readonly).</span>
-
-<span class="n">  Remote name [gdrive]: </span>
-<span class="n">  Which Drive? (my-drive/shared-drive) [my-drive]: </span>
-<span class="n">  Own Google API client ID (Enter to use rclone's shared one): </span>
-<span class="n">  Open a browser on this machine to sign in? [yes]: </span></pre>
+  No Google Drive remote is configured.
+  Erawan reads a Drive source and never writes to it, so the new
+  remote asks Google for read-only access (scope drive.readonly).
+  Remote name [gdrive]:
+  Which Drive? (my-drive/shared-drive) [my-drive]:
+<span class="n">  Drive signs in through your own Google API client: rclone's shared</span>
+<span class="n">  client stops working during 2026 and is heavily rate-limited.</span>
+<span class="n">  Google API client (own/shared) [own]: </span>
+<span class="n">  Next: reuse the client of another Drive remote, or follow the printed</span>
+<span class="n">  steps to create one; the client secret is asked for with hidden input.</span>
+  Open a browser on this machine to sign in? [yes]:
+<span class="n">Google Drive needs your own Google API client. rclone's shared client</span>
+<span class="n">stops working during 2026 (Google starts charging for it) and is already</span>
+<span class="n">heavily rate-limited.</span>
+<span class="n">Reuse the Google API client from remote work-drive? [yes] </span>
+<span class="n"><span class="g">  ✓ Using the Google API client of work-drive.</span></span>
+<span class="d">Opening a browser to sign in to Google (read-only access)…</span></pre>
     </div>
     <div class="term">
       <h2><b>B · Loaded:</b> read-only remote chosen, folder picked</h2>
@@ -102,23 +106,30 @@
 <span class="n">  Continue with old-drive anyway? [no]: </span></pre>
     </div>
     <div class="term">
-      <h2><b>D · Error:</b> sign-in failed, or no browser on this machine</h2>
-<pre>$ erawan drive configure --name gdrive
+      <h2><b>D · No client to reuse:</b> setup steps and prompts; sign-in failure; no terminal</h2>
+<pre class="tight">$ erawan drive configure --name gdrive
+<span class="n">Google Drive needs your own Google API client. rclone's shared client</span>
+<span class="n">stops working during 2026 (Google starts charging for it) and is already</span>
+<span class="n">heavily rate-limited.</span>
+<span class="n">Create one by following <span class="c">https://rclone.org/drive/#making-your-own-client-id</span></span>
+<span class="n">  1. In the Google Cloud console, create a project (any Google account works).</span>
+<span class="n">  2. Enable the Google Drive API for that project.</span>
+<span class="n">  3. Configure the OAuth consent screen with audience External, then publish</span>
+<span class="n">     the app ("In production"): while it stays in "Testing", every sign-in</span>
+<span class="n">     expires after 7 days.</span>
+<span class="n">  4. Create an OAuth client ID of application type "Desktop app".</span>
+<span class="n">  5. Copy its client ID and client secret into the prompts below.</span>
+<span class="n">Or press Ctrl-C and run again with --shared-client to use rclone's shared client.</span>
+<span class="n">Google API client ID: 1234-abcd.apps.googleusercontent.com</span>
+<span class="n">Paste the Google API client secret (hidden):</span>
 <span class="d">Opening a browser to sign in to Google (read-only access)…</span>
 <span class="r">  ✗ Google sign-in did not finish: no token was saved.</span>
 <span class="d">    rclone: Failed to configure token: access_denied</span>
-    Nothing was written to ~/.config/rclone/rclone.conf.
-    Run the command again to retry.
 
-$ erawan drive configure --name gdrive --no-browser
-<span class="d">On a machine that has a browser and rclone, run:</span>
-<span class="c">    rclone authorize "drive" --drive-scope drive.readonly</span>
-  Paste the token it prints (input hidden):
-<span class="g">  ✓ Saved private rclone configuration to ~/.config/rclone/rclone.conf</span>
-<span class="g">  ✓ Drive listing works: gdrive: (read-only)</span>
-
-$ erawan drive configure --name gdrive
-<span class="r">  ✗ An rclone remote named gdrive already exists; choose another --name.</span></pre>
+$ erawan drive configure --name gdrive &lt; /dev/null
+<span class="n"><span class="r">  ✗ Google Drive needs a Google API client, and there is no terminal to ask for one.</span></span>
+<span class="n">    Pass --client-id ID for your own client (https://rclone.org/drive/#making-your-own-client-id),</span>
+<span class="n">    or --shared-client for rclone's shared one, which stops working during 2026.</span></pre>
     </div>
   </main>
 </body>

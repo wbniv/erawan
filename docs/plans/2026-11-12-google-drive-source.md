@@ -176,7 +176,7 @@ Commands each step runs:
 
 [![Wizard source step with the Google Drive route in four states](2026-11-12-google-drive-source/wizard-drive-source.png)](2026-11-12-google-drive-source/wizard-drive-source.html)
 
-The wizard's source step: no Drive remote yet, a read-only remote with a folder chosen, an existing remote that can write, and the setup command failing or running without a browser. Lines that are new are highlighted. Decision to make here: the default of **no** for a writable remote. The Google-documents question was removed from the wizard on 2026‑11‑12; it is a flag only.
+The wizard's source step: no Drive remote yet, a read-only remote with a folder chosen, an existing remote that can write, and the setup command's own-client prompts and error paths. Lines that are new are highlighted. Panels A and D were redrawn on 2026‑11‑12 for the own-client default: A shows the wizard's `own/shared` question and `erawan drive configure` reusing another remote's client; D shows the setup steps when there is no client to reuse, a failed sign-in, and the error without a terminal. Decision to make here: the default of **no** for a writable remote. The Google-documents question was removed from the wizard on 2026‑11‑12; it is a flag only.
 [Open the interactive mockup](2026-11-12-google-drive-source/wizard-drive-source.html).
 
 [![Plan, run and status output for a Drive source in four states](2026-11-12-google-drive-source/plan-drive-source.png)](2026-11-12-google-drive-source/plan-drive-source.html)
@@ -200,7 +200,7 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | M‑6 | **Confirmed.** Two exports of the same unchanged Doc and Sheet differ byte for byte. |
 | M‑7 | **Confirmed.** `rclone touch` failed with `insufficientPermissions`, exit code 1, and created nothing. |
 
-**Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. The reason, from rclone's author on 2026‑07‑06: Google told the project it will start charging for API requests made through rclone's built-in client ID, "later in 2026, following 90 days of notice"; rclone is many hundreds of times over the free quota, so it will disable and then remove the shared ID rather than pay ([announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). Remotes with their own client ID, and service accounts, are unaffected. Making an own Google API client the expected route is tracked in `TODO.md`.
+**Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. The reason, from rclone's author on 2026‑07‑06: Google told the project it will start charging for API requests made through rclone's built-in client ID, "later in 2026, following 90 days of notice"; rclone is many hundreds of times over the free quota, so it will disable and then remove the shared ID rather than pay ([announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). Remotes with their own client ID, and service accounts, are unaffected. Making an own Google API client the expected route is designed and built in the section **Own Google API client as the default** at the end of this plan.
 
 **The rest of Phase 0 is still open.** It needs a browser sign-in to a throwaway Google account. The live test `tests/test_drive_live.py` exists and has never run. Each unmeasured assumption is kept in one place:
 
@@ -465,5 +465,139 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | The wizard asked skip or export for Google documents, and explained the choices after the prompt | The question is gone; the wizard states the default and names the flag |
 | The wizard sat silent for up to a minute while reading the folder ID | It now prints a line before the Drive call |
 
-**Speed.** With rclone's shared client ID, a six-object job took about four minutes per run, most of it Drive throttling. This is one more reason for the own-client item in `TODO.md`.
+**Speed.** With rclone's shared client ID, a six-object job took about four minutes per run, most of it Drive throttling. This is one more reason for the own client, now the default (next section).
+
+## Own Google API client as the default (2026‑11‑12)
+
+**Why.** rclone's author announced on 2026‑07‑06 that Google will start charging for requests made through rclone's shared Drive client ID "later in 2026, following 90 days of notice", so rclone will disable and remove it ([announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). The shared ID is also throttled hard already (see **Speed** above). Remotes with their own client ID, and service accounts, are unaffected, and one client can serve all of a user's remotes. So the route Erawan expects is the user's own client, made by following [rclone's guide](https://rclone.org/drive/#making-your-own-client-id).
+
+**Design** (decided; this is what was built):
+
+1. **Own client is the default route.** `erawan drive configure` with no `--client-id`:
+    - On a terminal, it says in three lines why an own client is needed, then looks for another `type = drive` remote in the rclone config that has both `client_id` and `client_secret`. If it finds one, it asks `Reuse the Google API client from remote NAME? [yes]`. The secret is copied from one config file to the scratch config, never through argv, and never printed.
+    - Otherwise, or if the user declines, it prints the guide link and five steps (create a project, enable the Google Drive API, configure the OAuth consent screen and publish it, create a **Desktop app** OAuth client, copy the ID and secret), then prompts for the client ID (visible) and the secret (hidden, `getpass`).
+    - Without a terminal it exits 2 with a message that names `--client-id` and `--shared-client`.
+2. **`--shared-client`** is the explicit opt-out. It keeps rclone's shared ID and warns that it stops working during 2026 and is rate-limited. It cannot be combined with `--client-id`.
+3. **`--client-id ID`** works as before: the secret is prompted for with hidden input. Neither the secret nor the token appears in any rclone argv, on every path including reuse and `--reconnect` (regression tests in `tests/test_drive_source.py`).
+4. **Existing remotes on the shared client.** `locations.drive_shared_client(NAME)` is true for a Drive remote with no `client_id` and no service account. The wizard's remote list (`gdrive (read-only, shared client)`), its Drive confirmation, and `erawan backup plan` print `NAME uses rclone's shared Google client, which stops working during 2026.` and the fix. None of them blocks. The fix is `erawan drive configure --name NAME --reconnect`: it copies the existing section without its token into a scratch config, sets the new client (reused or prompted), signs in with the section's own scope (rclone's default `drive` when unset), lists the remote, and only then replaces the section in the real config. This is the announcement's manual procedure (set `client_id` and `client_secret`, then `rclone config reconnect NAME:`) done in a scratch config; see the deviation note below.
+5. **Wizard.** The Drive setup asks `Google API client (own/shared) [own]`. `own` runs `erawan drive configure` without a client flag, so it reuses or prompts on the same terminal; `shared` adds `--shared-client`.
+6. **Consent screen in Testing.** rclone's guide says: "Keeping the application in 'Testing' will work as well, but the limitation is that any grants will expire after a week", and recommends publishing the app instead. The printed steps and the user guide therefore say to publish the app (**In production**), because a remote of an app left in **Testing** needs a new sign-in every 7 days.
+
+**Deviation, on purpose.** `--reconnect` does not run `rclone config reconnect NAME:` against the real config. It reuses the measured scratch sign-in (`config update NAME scope SCOPE` on a section without a token, M‑5), so a cancelled or failed sign-in leaves the old remote working and the real config untouched. Writing the new client into the real section first and then running `config reconnect` would leave a remote whose old token no longer matches its client if the sign-in failed. `config reconnect` also asks "Already have a token - refresh?", which is unmeasured here.
+
+How `erawan drive configure` picks the client:
+
+```mermaid
+flowchart TD
+    A["erawan drive configure<br/>--name NAME"] --> R{"--reconnect?"}
+    R -- yes --> RS{"NAME is a<br/>Drive remote?"}
+    RS -- no --> RX["exit 1<br/>no such Drive remote"]
+    RS -- yes --> RC["copy its section<br/>without the token"]
+    R -- no --> NE{"NAME already<br/>exists?"}
+    NE -- yes --> NX["exit 1<br/>choose another name<br/>or add --reconnect"]
+    NE -- no --> NC["new section<br/>scope drive.readonly"]
+    RC --> C{"client flag?"}
+    NC --> C
+    C -- "--client-id ID" --> S["prompt for the secret<br/>(hidden)"]
+    C -- "--shared-client" --> W["warn: stops working<br/>during 2026"]
+    C -- none --> T{"stdin is<br/>a terminal?"}
+    T -- no --> TX["exit 2<br/>names --client-id<br/>and --shared-client"]
+    T -- yes --> F{"another Drive remote<br/>has client_id and<br/>client_secret?"}
+    F -- yes --> Q{"Reuse the client<br/>from remote X?"}
+    Q -- yes --> U["copy ID and secret<br/>config to config"]
+    Q -- no --> P["print guide link and steps<br/>prompt for ID, then secret"]
+    F -- no --> P
+    S --> Z["scratch config, mode 0600<br/>sign in, list the root"]
+    W --> Z
+    U --> Z
+    P --> Z
+    Z --> OK{"token and<br/>listing?"}
+    OK -- no --> ZX["exit 1<br/>real config untouched"]
+    OK -- yes --> M["merge the section<br/>into the real config"]
+```
+
+### Verification (own client)
+
+1. Run the full suite: `python3 -m pytest -q tests`. Every test passes.
+
+    ```
+    $ python3 -m pytest -q tests
+    446 passed, 10 skipped, 117 subtests passed in 337.13s (0:05:37)
+    ```
+
+    **PASS** (2026‑11‑12), at commit `e775abe`; the 10 skips are the opt-in live tests.
+
+2. Run the offline Drive tests: `python3 -m pytest -q tests/test_drive_source.py`. They cover the terminal prompt and its steps, reuse (accepted, declined, with `--no-browser`), the error without a terminal, `--shared-client` and its warning, mutual exclusion, `--reconnect` (success keeps scope and settings, failure leaves the config unchanged, refusals), the shared-client warning in the wizard and in `plan`, and the wizard's `own/shared` question. Each configure test asserts that no secret or token reaches an rclone argv or the output.
+
+    ```
+    $ python3 -m pytest -q tests/test_drive_source.py
+    74 passed, 18 subtests passed in 45.79s
+    ```
+
+    **PASS** (2026‑11‑12).
+
+3. Check the help: `bin/erawan drive configure --help` lists `--shared-client` (exclusive with `--client-id`) and `--reconnect`.
+
+    ```
+    $ bin/erawan drive configure --help | grep -E -- "--shared-client|--reconnect|--client-id"
+                                  [--root-folder-id ID] [--client-id ID |
+                                  --shared-client] [--reconnect] [--no-browser]
+    stops working during 2026 and is heavily rate-limited. Without --client-id the
+    create one and prompts for it. --shared-client opts out explicitly.
+                            --reconnect is given (default: gdrive)
+      --client-id ID        your own Google API client ID; the client secret is
+      --shared-client       use rclone's shared client ID, which stops working
+      --reconnect           switch the existing Drive remote --name to your own
+    rc=0
+    ```
+
+    **PASS** (2026‑11‑12).
+
+4. Without a terminal and without a client flag, against an empty scratch config: `bin/erawan drive configure --name gdrive --config-file $SCRATCH/empty.conf < /dev/null`. It exits 2, names both options, and writes nothing.
+
+    ```
+    $ bin/erawan drive configure --name gdrive --config-file $SCRATCH/empty.conf < /dev/null; echo "rc=$?"
+      ✗ Google Drive needs a Google API client, and there is no terminal to ask for one.
+        Pass --client-id ID for your own client (https://rclone.org/drive/#making-your-own-client-id),
+        or --shared-client for rclone's shared one, which stops working during 2026.
+    rc=2
+    $ ls $SCRATCH/empty.conf
+    ls: cannot access '$SCRATCH/empty.conf': No such file or directory
+    ```
+
+    **PASS** (2026‑11‑12). The command stops before any rclone call.
+
+5. `--shared-client` with `--client-id` is refused: `bin/erawan drive configure --shared-client --client-id x --config-file $SCRATCH/empty.conf`.
+
+    ```
+    $ bin/erawan drive configure --shared-client --client-id x --config-file $SCRATCH/empty.conf
+    erawan drive configure: error: argument --client-id: not allowed with argument --shared-client
+    rc=2
+    ```
+
+    **PASS** (2026‑11‑12).
+
+6. Render this plan: `~/python-tui-lib/scripts/md-to-html.sh docs/plans/2026-11-12-google-drive-source.md` prints no `Warning: mermaid.ink render failed`, and the mockup PNG is 1440×900.
+
+    ```
+    $ ~/python-tui-lib/scripts/md-to-html.sh docs/plans/2026-11-12-google-drive-source.md
+    Style: c-gem
+    /home/will/tmp/2026-11-12-google-drive-source.html (3576 KB)
+    $ python3 -c "import struct; d=open('docs/plans/2026-11-12-google-drive-source/wizard-drive-source.png','rb').read(24); print(struct.unpack('>II', d[16:24]))"
+    (1440, 900)
+    ```
+
+    **PASS** (2026‑11‑12): no mermaid warning; the PNG was regenerated with headless Chrome at `--window-size=1440,900`.
+
+7. With a real Google Cloud project: create an own client by following the printed steps, run `erawan drive configure --name erawan-test-own`, and check that `rclone config show erawan-test-own` has `client_id` and `client_secret` and that the remote lists.
+
+    **NOT RUN** (needs a real Google sign-in).
+
+8. On a remote that still uses the shared client: `erawan drive configure --name NAME --reconnect`, accept the offered client, sign in, and check that the remote keeps its scope and settings and lists. Then confirm that the wizard and `erawan backup plan NAME:PATH DEST` no longer warn.
+
+    **NOT RUN** (needs a real Google sign-in).
+
+9. Leave a new client's consent screen in **Testing** and check that the remote needs a new sign-in after 7 days.
+
+    **NOT RUN.** The caution rests on rclone's guide ("any grants will expire after a week"); a week-long live check is not practical here.
 
