@@ -1,7 +1,7 @@
 ---
 title: "Erawan v3: 40 subtle background-motion proposals"
 date: 2026-11-12
-status: Visual motion study; local previews only
+status: Visual motion study; the 13-background shortlist shipped as a selector on the live page (v0.1.289), final choice still pending
 ---
 
 # Erawan v3 · subtle background motion

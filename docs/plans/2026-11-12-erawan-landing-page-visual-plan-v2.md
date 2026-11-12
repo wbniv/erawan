@@ -1,7 +1,7 @@
 ---
 title: "Erawan: situations first — visual landing-page plan"
 date: 2026-11-12
-status: Implemented and live at indri.studio/apps/erawan/ (v0.1.290, replacing v1), 12 November 2026
+status: Implemented as v0.1.290 (12 November 2026); superseded on the live page by v3 + v4 (v0.1.291), which build on it
 ---
 
 # Erawan: situations first
