@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -13,7 +14,9 @@ from docker_endpoint import parent as docker_parent, split as split_docker
 
 REMOTE = re.compile(r'^([A-Za-z0-9_-]+):(.*)$', re.DOTALL)
 IDENTITY_KEYS = ('type', 'provider', 'host', 'port', 'url', 'root', 'endpoint',
-                 'region', 'remote', 'bucket', 'share')
+                 'region', 'remote', 'bucket', 'share', 'root_folder_id', 'team_drive')
+DRIVE_TYPE = 'drive'  # rclone's own name for its Google Drive backend
+DRIVE_READ_ONLY_SCOPE = 'drive.readonly'
 
 
 def is_remote(value: str | Path) -> bool:
@@ -76,8 +79,8 @@ def parent(location: str, root: str | None = None) -> str:
     return result
 
 
-def remote_metadata(name: str) -> dict[str, str]:
-    """Only expose endpoint identity fields, never config credentials."""
+def remote_fields(name: str, keys) -> dict[str, str]:
+    """The named, nonempty config fields of one remote; never anything else."""
     try:
         result = subprocess.run(['rclone', 'config', 'show', name],
                                 stdin=subprocess.DEVNULL, capture_output=True,
@@ -87,11 +90,15 @@ def remote_metadata(name: str) -> dict[str, str]:
         config = configparser.ConfigParser(interpolation=None)
         config.read_string(result.stdout.decode('utf-8'))
         section = config[name]
-        return {key: section.get(key, '') for key in IDENTITY_KEYS
-                if section.get(key, '')}
+        return {key: section.get(key, '') for key in keys if section.get(key, '')}
     except (OSError, subprocess.TimeoutExpired, UnicodeError,
             configparser.Error, KeyError):
         return {}
+
+
+def remote_metadata(name: str) -> dict[str, str]:
+    """Only expose endpoint identity fields, never config credentials."""
+    return remote_fields(name, IDENTITY_KEYS)
 
 
 def backend_type(location: str | Path) -> str:
@@ -138,3 +145,37 @@ def destination_error(location: str) -> str | None:
     elif not parts:
         return '--dest needs a dedicated directory below the remote root'
     return None
+
+
+def drive_scope(name: str) -> str:
+    """The OAuth scope a Drive remote was authorized with; empty when unset."""
+    return remote_fields(name, ('scope',)).get('scope', '')
+
+
+def drive_read_only(scope: str) -> bool:
+    """True only when every granted scope is the read-only one."""
+    parts = [part.strip() for part in scope.split(',') if part.strip()]
+    return bool(parts) and all(part == DRIVE_READ_ONLY_SCOPE for part in parts)
+
+
+def drive_folder_id(location: str, flags=()) -> str:
+    """The Google ID of the folder a Drive location names (``lsjson --stat``).
+
+    A Drive folder ID is unique across Google, so it identifies the account,
+    shared drive and folder at once, whatever the remote's name says.
+    """
+    result = subprocess.run(['rclone', 'lsjson', '--stat', *flags, location],
+                            stdin=subprocess.DEVNULL, capture_output=True,
+                            timeout=60, check=False)
+    if result.returncode:
+        detail = result.stderr.decode('utf-8', 'replace').strip()[:300]
+        raise RuntimeError(f'Cannot read the Drive folder ID of {location}: {detail}')
+    try:
+        item = json.loads(result.stdout)
+    except (UnicodeError, ValueError) as exc:
+        raise RuntimeError(f'Cannot read the Drive folder ID of {location}: '
+                           'rclone printed no JSON') from exc
+    identifier = item.get('ID') if isinstance(item, dict) else None
+    if not isinstance(identifier, str) or not identifier:
+        raise RuntimeError(f'Drive reported no folder ID for {location}')
+    return identifier

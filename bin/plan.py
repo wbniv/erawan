@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import re
 import time
-from remote_source import RemoteSource, source_from_location
+from remote_source import GoogleDriveSource, RemoteSource, source_from_location
 import prices
 import quarantine
 import windows
@@ -19,7 +19,7 @@ import multipart
 import rsync_transport
 import subprocess
 import tempfile
-from locations import is_remote, remote_metadata, split_remote
+from locations import drive_read_only, drive_scope, is_remote, remote_metadata, split_remote
 
 
 def memory_available():
@@ -117,7 +117,10 @@ def preview(source, destination, exclusions, *, state=None, one_file_system=Fals
                 rows.append((size, 'SOURCE_DELETE?', virtual,
                              'only after full verification succeeds'))
         rows.append((size, action.upper(), virtual, reason or 'remote equality unknown'))
-    rows.sort(key=lambda item: (-item[0], item[2]))
+    omitted = getattr(source, 'omitted', None) or {}
+    for relative, entry in sorted(omitted.items()):
+        rows.append((entry['size'], 'SKIP_SOURCE', relative, entry['reason']))
+    rows.sort(key=lambda item: (-(item[0] or 0), item[2]))
     return {'source': str(source), 'destination': destination,
             'exclusion_file': str(exclusions), 'exclusion_version': BACKUP.version(raw),
             'catalog_cursor': cursor, 'catalog_total': sum(counts[key][0] for key in
@@ -126,8 +129,48 @@ def preview(source, destination, exclusions, *, state=None, one_file_system=Fals
             'verify': verify, 'delete_source': delete_source,
             'verification_mode': verification_mode if verify else 'none',
             'largest_remaining': largest,
+            'source_omitted': source.omitted_summary() if isinstance(source, RemoteSource) else {},
             'excluded_sizes': [size for size, action, *_ in rows
                                if action in ('DEST_DELETE?', 'DEST_QUARANTINE?')]}
+
+
+def drive_access_text(source):
+    """'Google Drive, read-only', or the writable scope, from the remote's own config."""
+    scope = drive_scope(source.remote_name)
+    return ('Google Drive, read-only' if drive_read_only(scope) else
+            f'Google Drive, scope {scope or "drive"} (can write)')
+
+
+def drive_notes(result, verify_bytes):
+    """The Drive lines after the counts: an empty folder, verification cost, shortcuts."""
+    notes = []
+    if result['counts']['copy_or_skip'][0] == 0:
+        found = result['source_omitted'].get(GoogleDriveSource.DOCUMENT)
+        notes.append('⚠ The source folder lists no files.' + (
+            f' {found["files"]:,} Google documents were found and are not copied; '
+            'pass --drive-docs export to include them.' if found else ''))
+    if verify_bytes:
+        notes.append(f'⚠ content verification reads the source again: about {gib(verify_bytes)} '
+                     "more download from Drive. --verify-mode hash compares Drive's checksums.")
+    notes.append('Shortcuts are not followed. Trashed files are not listed.')
+    return notes
+
+
+def omitted_lines(source_omitted, exclusions):
+    """Indented breakdown of the SKIP_SOURCE line, one row per reason."""
+    lines = []
+    documents = source_omitted.get(GoogleDriveSource.DOCUMENT)
+    if documents:
+        lines.append(f'  {GoogleDriveSource.DOCUMENT_REASON}\t{documents["files"]:,} files'
+                     '\t(no size or hash in Drive)')
+    duplicates = source_omitted.get(GoogleDriveSource.DUPLICATE)
+    if duplicates:
+        lines.append(f'  duplicate name in folder\t{duplicates["files"]:,} files\t'
+                     f'({duplicates["names"]:,} names; Drive allows repeats)')
+    if lines and exclusions[0]:
+        lines.append(f'  exclusion file\t{exclusions[0]:,} files\t'
+                     f'{exclusions[1]:,} source bytes')
+    return lines
 
 
 def quarantine_text(days, destination, job):
@@ -315,6 +358,9 @@ def main():
     parser.add_argument('--verify-mode', choices=('auto', 'size', 'hash', 'content'))
     parser.add_argument('--delete-source-after-verify', action=argparse.BooleanOptionalAction,
                         default=None)
+    parser.add_argument('--drive-docs', choices=GoogleDriveSource.DOCS_MODES,
+                        help='Google Drive source: skip (default) or export Google Docs, '
+                             'Sheets and Slides')
     parser.add_argument('--quarantine-days', type=int, metavar='N',
                         help='preview holding replaced versions for N days; default off')
     parser.add_argument('--window', help='preview a run window, for example 22:00-07:00')
@@ -360,7 +406,8 @@ def main():
             binding = json.loads((state / 'job.json').read_text())
             status_path = state / 'status.json'
             status = json.loads(status_path.read_text()) if status_path.exists() else {}
-            source = source_from_location(binding['source'])
+            source = source_from_location(binding['source'],
+                                          drive_docs=args.drive_docs or binding.get('drive_docs'))
             destination = binding['destination']
             exclusions = Path(binding['exclusion_file'])
             options_path = state / 'options.json'
@@ -380,7 +427,7 @@ def main():
                                'rsync_inplace', 'ssh_compress')
                               if options.get(key) is not None}
         elif args.source is not None and args.dest is not None and args.job is None and args.state_dir is None:
-            source = source_from_location(args.source)
+            source = source_from_location(args.source, drive_docs=args.drive_docs)
             destination = args.dest
             exclusions = args.exclude_file.expanduser().resolve() if args.exclude_file else Path('/dev/null')
             filters = {key: (BACKUP.parse_size(value) if key.endswith('size') else
@@ -397,6 +444,8 @@ def main():
             window_options = {}
         else:
             parser.error('Choose an existing --job/--state-dir, or provide SOURCE DEST')
+        if args.drive_docs and not isinstance(source, GoogleDriveSource):
+            parser.error('--drive-docs applies only to a Google Drive source')
         if args.no_verify:
             verify = False
         elif args.verify_mode:
@@ -479,7 +528,9 @@ def main():
                          quarantine_days=quarantine_days)
     except (OSError, KeyError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
-    print(f'SOURCE\t{result["source"]}', file=sys.stderr)
+    drive = isinstance(source, GoogleDriveSource)
+    print(f'SOURCE\t{result["source"]}' + (f' ({drive_access_text(source)})' if drive else ''),
+          file=sys.stderr)
     print(f'DEST\t{result["destination"]}', file=sys.stderr)
     print(f'EXCLUSIONS\t{result["exclusion_file"]} (version {result["exclusion_version"]})',
           file=sys.stderr)
@@ -506,10 +557,23 @@ def main():
         if (window_options.get('window_end') or 'soft') == 'soft':
             print('  A run stopped mid-file (signal, crash) restarts that file from the '
                   'beginning; finished files are never sent again.', file=sys.stderr)
+    omitted = result['source_omitted']
+    omitted_files = sum(item['files'] for item in omitted.values())
     for action, (count, size) in result['counts'].items():
         if held and action == 'destination_delete_candidate':
             action = 'destination_quarantine_candidate'
+        if action == 'skip_source' and omitted_files:
+            unknown = omitted.get(GoogleDriveSource.DOCUMENT, {}).get('files', 0)
+            print(f'SKIP_SOURCE\t{count + omitted_files:,} files\t{size:,} source bytes' +
+                  (f'\tsize unknown for {unknown:,}' if unknown else ''), file=sys.stderr)
+            for line in omitted_lines(omitted, (count, size)):
+                print(line, file=sys.stderr)
+            continue
         print(f'{action.upper()}\t{count:,} files\t{size:,} source bytes', file=sys.stderr)
+    if drive:
+        content = result['verify'] and result['verification_mode'] in ('auto', 'content')
+        for line in drive_notes(result, result['counts']['verify'][1] if content else None):
+            print(line, file=sys.stderr)
     for mount in result['skipped_mounts']:
         print(f'SKIPPED MOUNT\t{mount}', file=sys.stderr)
     if destination.startswith('ssh://'):
@@ -572,7 +636,7 @@ def main():
     shown = result['rows'] if args.limit == 0 else result['rows'][:args.limit]
     for size, action, path, reason in shown:
         safe = lambda value: value.replace('\n', '\\n').replace('\r', '\\r').replace('\t', '\\t')
-        print(f'{size}\t{action}\t{safe(path)}\t{reason}')
+        print(f'{"-" if size is None else size}\t{action}\t{safe(path)}\t{reason}')
 
 
 if __name__ == '__main__':

@@ -40,6 +40,7 @@ class Snapshot:
     skipped_paths: list[str] = field(default_factory=list)
     rows: list | None = None
     row_index: dict | None = None
+    unsized_count: int = 0
 
 
 def scan_local(location, cancelled=None, progress=None):
@@ -254,8 +255,9 @@ def json_array_items(stream, cancelled):
 class RemoteScan:
     """Explicit remote scan; rclone output is parsed incrementally."""
 
-    def __init__(self, location):
+    def __init__(self, location, drive=False):
         self.location = location
+        self.drive = drive  # a Google Drive location: its documents list without a size
         self.cancelled = threading.Event()
         self.done = threading.Event()
         self.result = None
@@ -270,7 +272,9 @@ class RemoteScan:
     def _work(self):
         root = Node(self.location.rstrip('/').split('/')[-1], self.location, True)
         nodes = {'': root}
+        unsized = 0
         try:
+            from remote_source import GoogleDriveSource  # remote_source imports this module
             self.process = subprocess.Popen(
                 ['rclone', 'lsjson', '--recursive', '--no-mimetype', '--no-modtime',
                  self.location], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -299,6 +303,10 @@ class RemoteScan:
                 node = nodes[relative]
                 if not item.get('IsDir'):
                     size = item.get('Size')
+                    if self.drive and isinstance(size, int) and GoogleDriveSource.is_document(size):
+                        node.note = 'no size'  # a Google document: counted as 0 B
+                        unsized += 1
+                        size = 0
                     if not isinstance(size, int) or size < 0:
                         raise ValueError('Remote object has no valid size')
                     node.size = size
@@ -312,7 +320,8 @@ class RemoteScan:
                     nodes[parent].size += nodes[path].size
             if not self.cancelled.is_set():
                 self.result = Snapshot(root, self.files, self.directories + 1,
-                                       datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S'), 0)
+                                       datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S'), 0,
+                                       unsized_count=unsized)
         except ScanCancelled:
             pass
         except (OSError, RuntimeError, ValueError) as exc:

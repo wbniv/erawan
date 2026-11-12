@@ -13,12 +13,12 @@ import backup
 from catalog_revision import (active_revision, adopt, atomic_json, catalog_names,
                               clean_committed_proposal, digest, fingerprint,
                               read_metadata, recover_adoption)
-from remote_source import RemoteSource, source_from_location
+from remote_source import GoogleDriveSource, RemoteSource, source_from_location
 
 
 def job_context(state):
     binding = json.loads((state / 'job.json').read_text())
-    source = source_from_location(binding['source'])
+    source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'))
     excludes = Path(binding['exclusion_file'])
     backup.check_job_binding(
         state, source, binding['destination'], excludes,
@@ -92,6 +92,7 @@ def make_proposal(state, *, reference_time=None):
         'destination_delete_candidates': sorted(destination_delete_candidates),
         'skipped_mounts': skipped_mounts,
         'source_inventory': source.inventory if isinstance(source, RemoteSource) else None,
+        'source_omitted': (source.omitted if isinstance(source, GoogleDriveSource) else None),
     }
 
 
