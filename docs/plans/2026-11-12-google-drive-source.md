@@ -20,6 +20,8 @@ The outcome wanted: a person can point Erawan at a Drive folder, see exactly wha
 
 ## Approach
 
+**Drive goes through rclone, like every other remote.** Listing, copying and checking are `rclone lsjson`, `rclone copy` and `rclone check` against a Drive remote, and sign-in is rclone's OAuth flow with the token kept in rclone's config file. Erawan adds no Drive API client. This reuses the copy engine, resume, run windows, caps and quarantine unchanged, and keeps Erawan free of Python dependencies beyond the standard library. The cost is inheriting rclone's Drive behaviour: skipped shortcuts cannot be counted without a second listing, a Google document shows up only as a size of -1, and sign-in errors arrive as rclone's messages. Rejected alternative: a native Drive API client, which would mean a second transfer engine, Google client libraries or hand-written OAuth, and resume and verification re-implemented for one backend.
+
 Add a `GoogleDriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. That value is rclone's own name for its Google Drive backend (`type = drive` in the remote's config), read through `backend_type` in [`locations.py`](../../bin/locations.py) in the same way `s3` is recognised today; it is not a name Erawan chooses. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
 
 The work is four phases. Each one is useful alone, and the order lets Phase 0 change the design before code exists.
