@@ -205,24 +205,51 @@ class LocationTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 self.assertEqual(locations.drive_read_only(scope), expected)
 
-    def test_folder_id_is_read_with_lsjson_stat(self):
-        reply = subprocess.CompletedProcess([], 0, stdout=b'{"Path":"Photos","ID":"1aBcD"}')
+    def test_folder_id_is_read_from_the_parent_listing(self):
+        reply = subprocess.CompletedProcess([], 0, stdout=(
+            b'[{"Name":"Other","ID":"zzz","IsDir":true},'
+            b'{"Name":"2026","ID":"1aBcD","IsDir":true}]'))
         with patch.object(locations.subprocess, 'run', return_value=reply) as run:
-            self.assertEqual(locations.drive_folder_id('gdrive:Photos',
+            self.assertEqual(locations.drive_folder_id('gdrive:Photos/2026',
                                                        ['--drive-skip-shortcuts']), '1aBcD')
-        self.assertEqual(run.call_args.args[0], ['rclone', 'lsjson', '--stat',
-                                                 '--drive-skip-shortcuts', 'gdrive:Photos'])
+        self.assertEqual(run.call_args.args[0], [
+            'rclone', 'lsjson', '--dirs-only', '--no-modtime', '--no-mimetype',
+            '--drive-skip-shortcuts', 'gdrive:Photos'])
+
+    def test_root_folder_id_comes_from_the_config_or_a_backend_query(self):
+        with patch.object(locations, 'remote_fields',
+                          return_value={'root_folder_id': 'ROOT', 'team_drive': 'TEAM'}), \
+             patch.object(locations.subprocess, 'run') as run:
+            self.assertEqual(locations.drive_folder_id('gdrive:'), 'ROOT')
+        run.assert_not_called()
+        with patch.object(locations, 'remote_fields', return_value={'team_drive': 'TEAM'}):
+            self.assertEqual(locations.drive_folder_id('gdrive:'), 'TEAM')
+        reply = subprocess.CompletedProcess([], 0, stdout=(
+            b'[{"id":"a","parents":["MYROOT"]},{"id":"b","parents":["MYROOT"]}]'))
+        with patch.object(locations, 'remote_fields', return_value={}), \
+             patch.object(locations.subprocess, 'run', return_value=reply) as run:
+            self.assertEqual(locations.drive_folder_id('gdrive:'), 'MYROOT')
+        self.assertEqual(run.call_args.args[0][:4], ['rclone', 'backend', 'query', 'gdrive:'])
 
     def test_folder_id_failures_are_explained(self):
+        two = b'[{"Name":"x","ID":"1"},{"Name":"x","ID":"2"}]'
         for reply, text in (
                 (subprocess.CompletedProcess([], 3, stdout=b'', stderr=b'directory not found'),
                  'directory not found'),
-                (subprocess.CompletedProcess([], 0, stdout=b'{"Path":"x"}'), 'no folder ID'),
+                (subprocess.CompletedProcess([], 0, stdout=b'[{"Name":"y","ID":"1"}]'),
+                 'no such folder'),
+                (subprocess.CompletedProcess([], 0, stdout=b'[{"Name":"x"}]'), 'no folder ID'),
+                (subprocess.CompletedProcess([], 0, stdout=two), '2 folders named'),
                 (subprocess.CompletedProcess([], 0, stdout=b'not json'), 'no JSON')):
             with self.subTest(text=text), \
                  patch.object(locations.subprocess, 'run', return_value=reply):
                 with self.assertRaisesRegex(RuntimeError, text):
                     locations.drive_folder_id('gdrive:x')
+        empty = subprocess.CompletedProcess([], 0, stdout=b'[]')
+        with patch.object(locations, 'remote_fields', return_value={}), \
+             patch.object(locations.subprocess, 'run', return_value=empty):
+            with self.assertRaisesRegex(RuntimeError, 'root is empty'):
+                locations.drive_folder_id('gdrive:')
 
 
 class JobBindingTests(unittest.TestCase):

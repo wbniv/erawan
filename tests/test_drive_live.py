@@ -41,9 +41,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bin'))
+
+import locations  # noqa: E402
 
 
 REMOTE = os.environ.get('ERAWAN_TEST_DRIVE_REMOTE', '').rstrip(':')
@@ -115,20 +120,24 @@ class DriveMeasurementTests(unittest.TestCase):
         observed('M-2', [(row['Path'], row['Size'], row.get('ID')) for row in rows])
         self.assertEqual(len(rows), 2)
 
-    def test_m3_stat_returns_the_folder_id_including_for_the_root(self):
-        """M-3: ``lsjson --stat`` prints the folder's ID, for a folder and for the root."""
-        folder = json.loads(self.rclone('lsjson', '--stat', f'{REMOTE}:{FIXTURE}').stdout)
-        child = json.loads(self.rclone('lsjson', '--stat',
-                                       f'{REMOTE}:{FIXTURE}/regular').stdout)
-        again = json.loads(self.rclone('lsjson', '--stat', f'{REMOTE}:{FIXTURE}').stdout)
-        observed('M-3', {'folder': folder.get('ID'), 'child': child.get('ID')})
-        self.assertTrue(folder.get('ID'))
-        self.assertNotEqual(folder['ID'], child.get('ID'))
-        self.assertEqual(folder['ID'], again['ID'], 'the ID should be stable between calls')
-        root = self.rclone('lsjson', '--stat', f'{REMOTE}:', check=False)
-        root_id = json.loads(root.stdout).get('ID') if root.returncode == 0 else None
-        observed('M-3 root', root_id if root_id else f'no ID (rclone exit {root.returncode})')
-        self.assertTrue(root_id, 'the plan binds the remote root too; update it if this fails')
+    def test_m3_folder_ids_come_from_listings_not_from_stat(self):
+        """M-3: ``lsjson --stat`` prints no ID; a parent listing and a root query do.
+
+        Measured 2026-11-12 on rclone 1.75.1. If ``--stat`` starts printing an ID
+        this fails, and locations.drive_folder_id can be simplified.
+        """
+        stat = json.loads(self.rclone('lsjson', '--stat', f'{REMOTE}:{FIXTURE}').stdout)
+        observed('M-3 stat keys', sorted(stat))
+        self.assertNotIn('ID', stat)
+        with patch.dict(os.environ, {'RCLONE_CONFIG': str(self.config)}):
+            folder = locations.drive_folder_id(f'{REMOTE}:{FIXTURE}')
+            child = locations.drive_folder_id(f'{REMOTE}:{FIXTURE}/regular')
+            again = locations.drive_folder_id(f'{REMOTE}:{FIXTURE}')
+            root = locations.drive_folder_id(f'{REMOTE}:')
+        observed('M-3', {'folder': len(folder), 'child': len(child), 'root': len(root)})
+        self.assertNotEqual(folder, child)
+        self.assertEqual(folder, again, 'the ID should be stable between calls')
+        self.assertNotIn(root, (folder, child))
 
     def test_m4_skip_shortcuts_hides_shortcuts_from_listing_and_copy(self):
         """M-4: ``--drive-skip-shortcuts`` removes shortcuts from both lsjson and copy."""

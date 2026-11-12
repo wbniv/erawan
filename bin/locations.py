@@ -158,24 +158,57 @@ def drive_read_only(scope: str) -> bool:
     return bool(parts) and all(part == DRIVE_READ_ONLY_SCOPE for part in parts)
 
 
-def drive_folder_id(location: str, flags=()) -> str:
-    """The Google ID of the folder a Drive location names (``lsjson --stat``).
-
-    A Drive folder ID is unique across Google, so it identifies the account,
-    shared drive and folder at once, whatever the remote's name says.
-    """
-    result = subprocess.run(['rclone', 'lsjson', '--stat', *flags, location],
-                            stdin=subprocess.DEVNULL, capture_output=True,
-                            timeout=60, check=False)
+def _drive_json(arguments, location):
+    result = subprocess.run(['rclone', *arguments], stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=120, check=False)
     if result.returncode:
-        detail = result.stderr.decode('utf-8', 'replace').strip()[:300]
+        detail = result.stderr.decode('utf-8', 'replace').strip()[-300:]
         raise RuntimeError(f'Cannot read the Drive folder ID of {location}: {detail}')
     try:
-        item = json.loads(result.stdout)
+        rows = json.loads(result.stdout)
     except (UnicodeError, ValueError) as exc:
         raise RuntimeError(f'Cannot read the Drive folder ID of {location}: '
                            'rclone printed no JSON') from exc
-    identifier = item.get('ID') if isinstance(item, dict) else None
-    if not isinstance(identifier, str) or not identifier:
+    return rows if isinstance(rows, list) else []
+
+
+def drive_folder_id(location: str, flags=()) -> str:
+    """The Google ID of the folder a Drive location names.
+
+    A Drive folder ID is unique across Google, so it identifies the account,
+    shared drive and folder at once, whatever the remote's name says.
+
+    Measured on rclone 1.75.1 (plan M-3): ``lsjson --stat`` prints no ID for a
+    Drive folder, but each row of a listing does. So a folder's ID is read from
+    its parent's listing. The remote root has no parent: its ID is the
+    configured ``root_folder_id`` or ``team_drive``, or for My Drive the parent
+    ID that ``backend query`` reports for the root's own children.
+    """
+    name, tail = split_remote(location)
+    parts = [part for part in tail.split('/') if part]
+    if not parts:
+        fields = remote_fields(name, ('root_folder_id', 'team_drive'))
+        configured = fields.get('root_folder_id') or fields.get('team_drive')
+        if configured:
+            return configured
+        rows = _drive_json(['backend', 'query', name + ':',
+                            "'root' in parents and trashed = false"], location)
+        parents = {parent for row in rows if isinstance(row, dict)
+                   for parent in (row.get('parents') or []) if isinstance(parent, str)}
+        if len(parents) != 1:
+            raise RuntimeError(f'Drive reported no folder ID for {location}: the Drive root '
+                               'is empty; choose a folder inside it')
+        return parents.pop()
+    parent = name + ':' + '/'.join(parts[:-1])
+    rows = _drive_json(['lsjson', '--dirs-only', '--no-modtime', '--no-mimetype', *flags,
+                        parent], location)
+    found = [row.get('ID') for row in rows
+             if isinstance(row, dict) and row.get('Name') == parts[-1]]
+    if not found:
+        raise RuntimeError(f'Drive reported no folder ID for {location}: no such folder')
+    if len(found) > 1:
+        raise RuntimeError(f'Drive holds {len(found)} folders named {parts[-1]!r} in {parent}; '
+                           'rename them in Drive so that one remains')
+    if not isinstance(found[0], str) or not found[0]:
         raise RuntimeError(f'Drive reported no folder ID for {location}')
-    return identifier
+    return found[0]

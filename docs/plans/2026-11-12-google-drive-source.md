@@ -167,7 +167,7 @@ Commands each step runs:
 |---|---|
 | Create the remote | write the section to a private scratch config, then `rclone config update NAME scope drive.readonly` |
 | Sign in without a browser | `rclone authorize "drive" --drive-scope drive.readonly` on another machine |
-| Read the folder ID | `rclone lsjson --stat REMOTE:PATH` |
+| Read the folder ID | `rclone lsjson --dirs-only PARENT` and match the folder's row; for the root, the configured ID or `rclone backend query` |
 | Inventory | `rclone lsjson --recursive --links --drive-skip-shortcuts REMOTE:PATH` |
 | Copy | existing `rclone copy --files-from0 …` plus `--drive-skip-shortcuts` |
 | Verify | existing `rclone check` plus `--drive-skip-shortcuts` |
@@ -188,13 +188,27 @@ The wizard's source step: no Drive remote yet, a read-only remote with a folder 
 
 Recorded when the work merged on 2026‑11‑12. The full suite on the branch gave `424 passed, 10 skipped, 111 subtests passed`; 7 of the skips are the live Drive tests.
 
-**Phase 0 was skipped, not passed.** It needs a browser sign-in to a throwaway Google account. The live test `tests/test_drive_live.py` exists and has never run. Each unmeasured assumption is kept in one place:
+**First live measurements, 2026‑11‑12, rclone 1.75.1.** After a browser sign-in through `erawan drive configure`, these were read from the signed-in account as counts only (no file names were recorded). The fixture folder does not exist yet, so the live test file itself has still not run.
+
+| ID | Result |
+|---|---|
+| M‑1 | **Confirmed.** Google documents list with `Size` exactly -1 and with the export extension already in the name (`docx`, `xlsx`, `pptx`; a Drawing lists as `svg`). 360 of 3,793 files at depth 2. |
+| M‑2 | **Confirmed.** Duplicate names come back as repeated `Path` rows: 29 names across 113 rows. |
+| M‑3 | **Contradicted, fixed.** `lsjson --stat` prints no `ID` for a Drive folder or for the root. Each row of a listing does carry one. `drive_folder_id` now reads a folder's ID from its parent's listing, and the root's from `root_folder_id`, `team_drive`, or `rclone backend query` on the root's children. Two folders with the same name in one parent are refused. |
+| M‑4 | **Partly confirmed.** `--drive-skip-shortcuts` removed 12 entries from the listing. Its effect on `copy` is not measured. |
+| M‑5 | **Browser half confirmed.** `rclone config update NAME scope drive.readonly` on the prepared section completed the sign-in and saved the token. |
+| M‑6 | Not measured. |
+| M‑7 | **Confirmed.** `rclone touch` failed with `insufficientPermissions`, exit code 1, and created nothing. |
+
+**Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. Making an own Google API client the expected route is tracked in `TODO.md`.
+
+**The rest of Phase 0 is still open.** It needs a browser sign-in to a throwaway Google account. The live test `tests/test_drive_live.py` exists and has never run. Each unmeasured assumption is kept in one place:
 
 | Assumption | Where it lives |
 |---|---|
 | M‑1: a Google document lists with a size below 0 | `GoogleDriveSource.is_document`, `bin/remote_source.py` |
 | M‑2: duplicate names come back as repeated `Path` rows | `GoogleDriveSource.admit`, `bin/remote_source.py` |
-| M‑3: `lsjson --stat` returns the folder `ID`, including for the root | `drive_folder_id`, `bin/locations.py` |
+| M‑3 (measured): folder IDs come from listings and a root query, not `--stat` | `drive_folder_id`, `bin/locations.py` |
 | M‑4: `--drive-skip-shortcuts` hides shortcuts from listing, copy and check | `GoogleDriveSource.SKIP_SHORTCUTS` |
 | M‑5: `config update NAME scope drive.readonly` on a prepared section completes the browser sign-in | `sign_in_command`, `bin/configure_drive.py` |
 | M‑6: two exports of one document differ byte for byte | `EXPORT_NOTE`, `bin/backup.py` |
