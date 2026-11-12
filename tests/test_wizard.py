@@ -78,6 +78,42 @@ class WizardTests(unittest.TestCase):
                 screen, '1/6 · Choose destination', ['Cloudflare R2', 'AWS S3']), 1)
         self.assertIn((5, '  ❯ AWS S3'), screen.lines)
 
+    def test_selected_menu_row_uses_reverse_video_even_with_colour(self):
+        # Black on cyan plus bold came out grey on cyan in Konsole: unreadable.
+        drawn = []
+
+        class Screen:
+            def keypad(self, _enabled):
+                pass
+
+            def erase(self):
+                drawn.clear()
+
+            def getmaxyx(self):
+                return 20, 80
+
+            def addnstr(self, _row, _column, value, _limit, attribute):
+                drawn.append((value, attribute))
+
+            def refresh(self):
+                pass
+
+            def getch(self):
+                return 10
+
+        with patch.object(wizard.curses, 'curs_set'), \
+             patch.object(wizard.curses, 'has_colors', return_value=True), \
+             patch.object(wizard.curses, 'start_color'), \
+             patch.object(wizard.curses, 'use_default_colors'), \
+             patch.object(wizard.curses, 'init_pair') as init_pair, \
+             patch.object(wizard.curses, 'color_pair', return_value=1 << 8), \
+             patch.object(wizard, 'COLOR_MODE', 'always'):
+            wizard.menu_screen(Screen(), 'Verify and retain', ['Auto', 'Size only'])
+        self.assertEqual(dict(drawn)['  ❯ Auto'],
+                         wizard.curses.A_REVERSE | wizard.curses.A_BOLD)
+        for call in init_pair.call_args_list:
+            self.assertEqual(call.args[2], -1, 'no palette background for menu rows')
+
     def test_provider_menu_switches_provider_without_a_numbered_prompt(self):
         values = {'provider': 'r2', 'remote': 'r2', 'bucket': 'old-bucket',
                   'dest': 'r2:old-bucket/photos'}

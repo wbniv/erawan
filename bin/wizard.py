@@ -98,7 +98,6 @@ def menu_screen(screen, title, choices, selected=0):
             curses.start_color()
             curses.use_default_colors()
             curses.init_pair(1, curses.COLOR_CYAN, -1)
-            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
         except curses.error:
             colorful = False
     while True:
@@ -114,8 +113,10 @@ def menu_screen(screen, title, choices, selected=0):
         draw(2, 'Use ↑/↓ or j/k to choose; Enter confirms. q quits.')
         for index, choice in enumerate(choices):
             marker = '❯' if index == selected else ' '
-            attribute = (curses.color_pair(2) | curses.A_BOLD if colorful else
-                         curses.A_REVERSE | curses.A_BOLD) if index == selected else 0
+            # Reverse video of the terminal's own colours, in colour mode too: a
+            # palette pair such as black on cyan turns into grey on cyan when the
+            # terminal draws bold black as "bright black" (Konsole, 2026-11-12).
+            attribute = curses.A_REVERSE | curses.A_BOLD if index == selected else 0
             draw(4 + index, f'  {marker} {choice}', attribute)
         screen.refresh()
         key = screen.getch()
