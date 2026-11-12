@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<!-- Plan mockup: backup plan/run/status output for a Google Drive source. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — backup plan and status: Google Drive source</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #0d1117; color: #e6edf3;
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; height: 48px;
+    padding: 0 20px; border-bottom: 1px solid #30363d; background: #161b22;
+  }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .tag {
+    margin-left: auto; font: 600 11px ui-monospace, Menlo, monospace;
+    color: #9198a1; border: 1px solid #30363d; border-radius: 10px; padding: 2px 8px;
+  }
+  main {
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 12px; padding: 12px; height: 852px;
+  }
+  .term {
+    border: 1px solid #30363d; border-radius: 8px; background: #010409;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .term.narrow { width: 610px; }
+  .term h2 {
+    margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    background: #161b22; border-bottom: 1px solid #30363d; color: #9198a1;
+  }
+  .term h2 b { color: #e6edf3; }
+  pre {
+    margin: 0; padding: 10px 12px; flex: 1; overflow: hidden;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre;
+  }
+  .g { color: #3fb950; } .w { color: #d29922; } .r { color: #f85149; }
+  .d { color: #8b949e; } .c { color: #58a6ff; } .n { background: #1f6feb33; color: #a5d6ff; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>erawan backup plan / run / status — Google Drive source</h1>
+    <span class="tag">MOCKUP — NOT SHIPPED · new lines highlighted</span>
+  </header>
+  <main>
+    <div class="term">
+      <h2><b>A · Loaded:</b> plan with Drive omissions (skip is the default)</h2>
+<pre>$ erawan backup plan gdrive:Photos/2026 r2:example-backup/photos-2026
+<span class="d">Source: gdrive:Photos/2026 (Google Drive, read-only)</span>
+COPY_OR_SKIP                  4,812 files   38.6 GiB
+SKIP_SOURCE                      57 files   <span class="n">size unknown for 41</span>
+<span class="n">  google document, not copied    41 files   (no size or hash in Drive)</span>
+<span class="n">  duplicate name in folder       12 files   (5 names; Drive allows repeats)</span>
+  exclusion file                  4 files   1.2 MiB
+VERIFY                        4,812 files   38.6 GiB
+<span class="n"><span class="w">⚠ content verification reads the source again: about 38.6 GiB more</span></span>
+<span class="n"><span class="w">  download from Drive. --verify-mode hash compares Drive's checksums.</span></span>
+<span class="n"><span class="d">Shortcuts are not followed. Trashed files are not listed.</span></span>
+<span class="d">size	action	path	reason</span>
+2097152	COPY_OR_SKIP	trip/video.mov	remote equality unknown
+<span class="n">-	SKIP_SOURCE	trip/Itinerary.docx	google document, not copied</span>
+<span class="n">-	SKIP_SOURCE	trip/Budget.xlsx	google document, not copied</span>
+<span class="n">48211	SKIP_SOURCE	trip/IMG_0001.jpg	duplicate name in folder (2 files)</span></pre>
+    </div>
+    <div class="term">
+      <h2><b>B · Export chosen:</b> run summary keeps exports apart from verified files</h2>
+<pre>$ erawan backup run gdrive:Photos/2026 r2:example-backup/photos-2026 \
+    --drive-docs export
+<span class="d">2026-11-12T09:14:02Z Remote source inventory: 4,869 objects</span>
+<span class="n">2026-11-12T09:14:02Z Google documents: 41 will be exported (docx, xlsx, pptx)</span>
+<span class="d">2026-11-12T09:14:03Z Batch catalog: 4,853 paths; resuming at 0</span>
+…
+<span class="g">2026-11-12T11:02:40Z Verification passed: 4,812 files, 38.6 GiB (content)</span>
+<span class="n"><span class="w">2026-11-12T11:02:40Z Exported documents: 41 copied, 0 failed; not verified</span></span>
+<span class="n"><span class="w">                     against Drive (each export differs byte for byte)</span></span>
+
+$ erawan backup status
+Eligible paths  ██████████████████████████████ 100.0%  4,853/4,853
+Eligible bytes  ██████████████████████████████ 100.0%  38.6 GiB/38.6 GiB
+<span class="n">Exported docs   41 copied · present at destination · <span class="w">unverified</span></span>
+Phase: Complete</pre>
+    </div>
+    <div class="term">
+      <h2><b>C · Errors:</b> wrong account on resume · empty folder · expired sign-in</h2>
+<pre>$ erawan backup run --job photos-2026
+<span class="n"><span class="r">✗ Source Drive folder changed; ~/.local/state/erawan/photos-2026 belongs</span></span>
+<span class="n"><span class="r">  to a different backup job.</span></span>
+<span class="n">  Saved folder ID   1aBcD…x9Z</span>
+<span class="n">  Current folder ID 7qRsT…k2M  (gdrive:Photos/2026)</span>
+<span class="n">  The remote now points at another account, shared drive or folder.</span>
+<span class="n">  Restore the original sign-in, or create a new job for this one.</span>
+
+$ erawan backup plan gdrive:Empty r2:example-backup/empty
+<span class="d">Source: gdrive:Empty (Google Drive, read-only)</span>
+COPY_OR_SKIP                      0 files   0 B
+<span class="n"><span class="w">⚠ The source folder lists no files. 3 Google documents were found and</span></span>
+<span class="n"><span class="w">  are not copied; pass --drive-docs export to include them.</span></span>
+
+$ erawan backup plan gdrive:Photos/2026 r2:example-backup/photos-2026
+<span class="r">✗ Remote source inventory incomplete: couldn't fetch token: invalid_grant</span>
+<span class="n">  Sign in again with: <span class="c">rclone config reconnect gdrive:</span></span></pre>
+    </div>
+    <div class="term narrow">
+      <h2><b>D · Narrow (80 columns):</b> watch route and browser footer</h2>
+<pre>Eligible paths  ████████████░░░░░░░░  61.3%  2,950/4,812
+Eligible bytes  ██████████░░░░░░░░░░  52.0%  20.1 GiB/38.6 GiB
+Phase: Copying batch 3 of 5
+╭─ <span class="n">☁ SOURCE  gdrive:Photos/2026 · Google Drive</span>
+│  ╰─ Selected source paths ready
+│       ╰──────────────→  COPY
+╰─ 💾 DEST    r2:example-backup/photos-2026
+   ╰─ ↑ trip/video-014.mov  1.2 GiB  41%
+<span class="n">Skipped at source: 41 Google docs · 12 duplicate names</span>
+
+<span class="d">── erawan directories browse gdrive:Photos/2026 ──</span>
+📂 Browse · REMOTE
+gdrive:Photos/2026
+  📁 trip                         31.4 GiB
+  📁 scans                         7.2 GiB
+  📄 Itinerary.docx                <span class="n">no size</span>
+<span class="n">41 Google documents have no size and count as 0 B</span></pre>
+    </div>
+  </main>
+</body>
+</html>

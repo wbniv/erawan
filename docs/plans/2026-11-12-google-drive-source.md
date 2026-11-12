@@ -1,0 +1,208 @@
+# Google Drive as a backup source
+
+**Status:** plan, not started (2026‑11‑12). Nothing in `bin/` has changed.
+
+## Context
+
+Erawan already accepts any configured rclone remote as a backup source, so `erawan backup run gdrive:Photos r2:bucket/photos` parses today and reaches [`RemoteSource`](../../bin/remote_source.py). It is not safe to rely on, because Google Drive differs from the SFTP, SMB and S3 remotes that route was built and tested against. Reading the code shows five gaps:
+
+| # | Drive behaviour | What Erawan does today | Evidence |
+|---|---|---|---|
+| G‑1 | Google Docs, Sheets and Slides have no size and no checksum. rclone lists them with `Size: -1` and downloads an export (`.docx`, `.xlsx`, `.pptx`). | The inventory stores `-1` as the size, so byte totals and progress are wrong. The browser stops with `Remote object has no valid size`. | [`remote_source.py:120`](../../bin/remote_source.py), [`size_tree.py:301`](../../bin/size_tree.py) |
+| G‑2 | One Drive folder can hold several files with the same name. | The inventory raises `Duplicate path in remote source inventory` on the first one and the job cannot start. | [`remote_source.py:111`](../../bin/remote_source.py) |
+| G‑3 | A remote name says nothing about which Google account, shared drive or root folder it points at. | The saved endpoint identity for a Drive remote is only `{"type": "drive"}`, because `IDENTITY_KEYS` holds no Drive field. Signing the same remote name into another account is not detected, and a resumed job would continue against a different Drive. | [`locations.py:15`](../../bin/locations.py), [`backup.py:1168`](../../bin/backup.py) |
+| G‑4 | rclone follows Drive shortcuts by default. | Files outside the chosen folder enter the backup, and a file reachable by two shortcuts is copied twice. | no shortcut flag at [`backup.py:2028`](../../bin/backup.py) |
+| G‑5 | A Drive token usually carries the full `drive` scope, which can change and delete files. | There is no guided setup. The wizard lists only remotes that already exist and does not look at the scope. | [`wizard.py:585`](../../bin/wizard.py) |
+
+No Drive remote is configured on this machine (`rclone listremotes` prints only `r2:`), so the rclone behaviours in G‑1, G‑2 and G‑4 come from rclone's documentation and have not been measured here. Phase 0 measures them before any code is written.
+
+The outcome wanted: a person can point Erawan at a Drive folder, see exactly what will and will not be copied, and trust that a resumed job is still reading the same folder. Erawan never writes to a remote source, and that stays true.
+
+## Approach
+
+Add a `DriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
+
+The work is four phases. Each one is useful alone, and the order lets Phase 0 change the design before code exists.
+
+### Phase 0: measure rclone against a disposable Drive
+
+A new opt-in test, `tests/test_drive_live.py`, runs only when `ERAWAN_TEST_DRIVE_REMOTE` names a remote, in the same way as [`tests/test_sftp_live.py`](../../tests/test_sftp_live.py). It needs a throwaway Google account holding a small fixture folder. **This is the one manual step:** sign in once in a browser. The fixture and its expected listing are described in the test's docstring so the folder can be rebuilt.
+
+It records these facts, and each one names the design decision that depends on it:
+
+| ID | Question | Design that depends on it |
+|---|---|---|
+| M‑1 | What does `rclone lsjson -R` print for a Google Doc: `Size`, `MimeType`, and the name with or without the export extension? | How G‑1 detects a Google document |
+| M‑2 | For two same-named files in one folder, does `lsjson` print two rows with the same `Path`? | How G‑2 finds duplicates |
+| M‑3 | Does `rclone lsjson --stat REMOTE:PATH` print the folder's `ID`, including for the remote root? | The G‑3 folder binding |
+| M‑4 | Does `--drive-skip-shortcuts` remove shortcuts from both `lsjson` and `copy`? | G‑4 |
+| M‑5 | Does `rclone config create NAME drive scope drive.readonly` run the browser sign-in, and does `config_token` accept the output of `rclone authorize`? | Phase 2 setup command |
+| M‑6 | Do two exports of one unchanged Google Doc differ byte for byte? | Whether Phase 3 exports can ever be verified |
+| M‑7 | With a `drive.readonly` token, does a write attempt (`rclone touch`) fail? | The read-only claim shown to the user |
+
+If a measurement contradicts the table in **Context**, update this plan before starting Phase 1.
+
+### Phase 1: a Drive source that is correct and visible
+
+**Bind the folder (G‑3).** Add `root_folder_id` and `team_drive` to `IDENTITY_KEYS` in [`locations.py`](../../bin/locations.py). Add `drive_folder_id(location)`, which runs `rclone lsjson --stat` and returns the `ID`. `job_binding` in [`backup.py`](../../bin/backup.py) saves it as `source_drive_folder_id` and compares it on every start. A Drive folder ID is unique across Google, so one check catches another account, another shared drive and a moved path. A mismatch raises `EndpointChanged` and prints both IDs. A saved Drive job that lacks the field is refused as a different job. Erawan is unreleased and [`AGENTS.md`](../../AGENTS.md) rules out legacy compatibility, so there is no migration.
+
+**Classify instead of failing (G‑1, G‑2).** `DriveSource.load_inventory` reads the whole listing and sorts every row into one of three sets:
+
+- a regular file goes into the inventory as now;
+- a Google document (`Size` below 0, as M‑1 confirms) is omitted with the reason `google document, not copied`;
+- every file whose path occurs more than once is omitted with the reason `duplicate name in folder (N files)`. All copies are omitted, because picking one would be a guess.
+
+Omitted paths are saved beside the inventory as `source-omitted.json` and reported by `plan` as `SKIP_SOURCE` rows with their reason. This reuses the existing "first rule that omits each path" display. They never enter the catalog, so `--files-from0` never names them and rclone never copies them. The job finishes normally and `status` keeps a `Skipped at source` line, so the omission stays visible after the run. Rejected alternative: stopping the job on any duplicate, which makes one stray file in a 200 GB Drive block the whole backup.
+
+**Do not follow shortcuts (G‑4).** `DriveSource.source_flags()` returns `['--drive-skip-shortcuts']`. The inventory listing, the copy command at [`backup.py:2028`](../../bin/backup.py) and the check at [`backup.py:339`](../../bin/backup.py) all add it. `plan` prints one line saying shortcuts are not followed, since a skipped shortcut cannot be counted without a second full listing.
+
+**Browser (G‑1).** [`size_tree.py`](../../bin/size_tree.py) accepts a negative size only for a Drive location, counts the file as 0 B, shows `no size` on its row and a footer count.
+
+**Verification.** `--verify-mode auto` already selects `content` for every remote source, and that stays. For Drive it means each file is downloaded a second time, so `plan` prints the extra download in bytes and names `--verify-mode hash`, which compares the checksums Drive already holds.
+
+### Phase 2: guided, read-only setup (G‑5)
+
+`erawan drive configure --name gdrive` is a new [`bin/configure_drive.py`](../../bin/configure_drive.py), registered in [`bin/erawan`](../../bin/erawan) next to `r2 configure`. It creates the remote with `scope drive.readonly` and nothing else.
+
+| Option | Effect |
+|---|---|
+| `--name NAME` | Remote name; refuses a name that already exists |
+| `--shared-drive ID` | Sets `team_drive` |
+| `--root-folder-id ID` | Limits the remote to one folder |
+| `--client-id ID` | Own Google API client; the secret is prompted for with hidden input |
+| `--no-browser` | Prints the `rclone authorize` command for another machine and reads the token with hidden input |
+
+It then lists the remote root to prove the token works, and prints the same "saved private rclone configuration" line as the R2 command. If sign-in fails, nothing is left in the rclone config.
+
+The wizard's source step gains a **Google Drive…** entry. With no Drive remote it runs the setup above. With one, it lists the Drive remotes and their scope, shows the bound folder ID, and asks the Google-documents question from Phase 3. A remote with a writable scope gets a warning and a default answer of **no**, with the command for a read-only remote.
+
+### Phase 3: opt-in export of Google documents
+
+`--drive-docs skip|export` is a job option saved in the binding; `skip` is the default. With `export`, Google documents enter the catalog with an unknown size, are copied as `docx`, `xlsx` and `pptx` exports, and stay out of byte totals. They are **not** verified against Drive, because an export is regenerated on each download (M‑6). After the copy Erawan confirms each export exists at the destination with a size above zero, and `run` and `status` report them on their own line as `copied, not verified`. They are never added to the verified count. If M‑6 shows exports are stable, this phase switches to ordinary content verification and the separate line goes away.
+
+### Critical files
+
+- [`bin/remote_source.py`](../../bin/remote_source.py): `DriveSource`, `source_flags()`, classification, `source-omitted.json`
+- [`bin/locations.py`](../../bin/locations.py): identity keys, `drive_folder_id`
+- [`bin/backup.py`](../../bin/backup.py): binding, source flags on copy and check, `--drive-docs`, omitted rows in the plan, status fields
+- [`bin/wizard.py`](../../bin/wizard.py): `choose_source` Drive route
+- [`bin/configure_drive.py`](../../bin/configure_drive.py) (new), [`bin/erawan`](../../bin/erawan): setup command
+- [`bin/size_tree.py`](../../bin/size_tree.py), [`bin/progress.py`](../../bin/progress.py): unsized files, `Skipped at source` line
+- `tests/test_drive_source.py` (new, no network: patches `json_array_items` and `remote_metadata`), `tests/test_drive_live.py` (new, opt-in)
+- [`README.md`](../../README.md), [`docs/user-guide.md`](../user-guide.md), [`docs/technical-spec.md`](../technical-spec.md), [`man/man1/erawan.1`](../../man/man1/erawan.1)
+
+**Cost:** none. No infrastructure is created; the Drive API and Drive downloads carry no charge, and the fixture account is a free one.
+
+## Diagrams
+
+How a Drive source moves from the command line to a finished job:
+
+```mermaid
+flowchart TD
+    A["erawan backup plan or run<br/>gdrive:PATH DEST"] --> B{"rclone type<br/>is drive?"}
+    B -- no --> R["RemoteSource<br/>unchanged"]
+    B -- yes --> C["DriveSource"]
+    C --> D["lsjson --stat<br/>read folder ID"]
+    D --> E{"job.json has a<br/>different folder ID?"}
+    E -- yes --> X["EndpointChanged<br/>run stops, both IDs shown"]
+    E -- "no, or new job" --> F["lsjson -R<br/>--drive-skip-shortcuts"]
+    F --> G["classify every row"]
+    G --> H["source-inventory.json<br/>regular files"]
+    G --> I["source-omitted.json<br/>documents and duplicates"]
+    H --> J["catalog, batches,<br/>rclone copy --files-from0"]
+    I --> K["plan: SKIP_SOURCE rows<br/>status: Skipped at source"]
+    J --> L["verify, then complete"]
+```
+
+How one listed row is classified, including the `--drive-docs` mode:
+
+```mermaid
+flowchart TD
+    A["row from lsjson"] --> B{"path occurs<br/>more than once?"}
+    B -- yes --> O1["omit: duplicate name<br/>in folder"]
+    B -- no --> C{"Size below 0?"}
+    C -- no --> F["inventory: regular file<br/>copied and verified"]
+    C -- yes --> D{"--drive-docs"}
+    D -- skip --> O2["omit: google document,<br/>not copied"]
+    D -- export --> E["catalog: size unknown<br/>copied, presence checked,<br/>reported as not verified"]
+```
+
+Order of calls for setup, a first run and a resume:
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant E as erawan
+    participant R as rclone
+    participant G as Google Drive
+    U->>E: erawan drive configure --name gdrive
+    E->>R: config create gdrive drive scope drive.readonly
+    R->>G: browser sign-in
+    G-->>R: read-only token
+    E->>R: lsf gdrive: --max-depth 1
+    R-->>E: listing works
+    U->>E: erawan backup run gdrive:Photos DEST
+    E->>R: lsjson --stat gdrive:Photos
+    R-->>E: folder ID
+    E->>E: save source_drive_folder_id in job.json
+    E->>R: lsjson -R --drive-skip-shortcuts
+    R-->>E: rows
+    E->>E: write inventory and omitted list
+    E->>R: copy --files-from0, then check
+    U->>E: erawan backup run --job NAME (resume)
+    E->>R: lsjson --stat gdrive:Photos
+    R-->>E: folder ID
+    alt same ID
+        E->>R: continue copy from saved inventory
+    else different ID
+        E-->>U: EndpointChanged, nothing copied
+    end
+```
+
+Commands each step runs:
+
+| Step | Command |
+|---|---|
+| Create the remote | `rclone config create NAME drive scope drive.readonly` |
+| Sign in without a browser | `rclone authorize "drive" --drive-scope drive.readonly` on another machine |
+| Read the folder ID | `rclone lsjson --stat REMOTE:PATH` |
+| Inventory | `rclone lsjson --recursive --links --drive-skip-shortcuts REMOTE:PATH` |
+| Copy | existing `rclone copy --files-from0 …` plus `--drive-skip-shortcuts` |
+| Verify | existing `rclone check` plus `--drive-skip-shortcuts` |
+
+## Mockups
+
+[![Wizard source step with the Google Drive route in four states](2026-11-12-google-drive-source/wizard-drive-source.png)](2026-11-12-google-drive-source/wizard-drive-source.html)
+
+The wizard's source step: no Drive remote yet, a read-only remote with a folder chosen, an existing remote that can write, and the setup command failing or running without a browser. Lines that are new are highlighted. Decisions to make here: the default of **no** for a writable remote, and whether the Google-documents question belongs in the wizard or only as a flag.
+[Open the interactive mockup](2026-11-12-google-drive-source/wizard-drive-source.html).
+
+[![Plan, run and status output for a Drive source in four states](2026-11-12-google-drive-source/plan-drive-source.png)](2026-11-12-google-drive-source/plan-drive-source.html)
+
+`plan`, `run`, `status` and the browser: a plan with omitted documents and duplicate names, a run with exports reported apart from verified files, three error cases (folder changed on resume, a folder with nothing to copy, an expired sign-in), and the 80‑column watch view. Decision to make here: whether omitting every copy of a duplicated name is right, or whether the job should refuse to start.
+[Open the interactive mockup](2026-11-12-google-drive-source/plan-drive-source.html).
+
+## Out of scope
+
+- **Drive as a destination.** Writing needs a writable scope, upload quota handling and duplicate-safe uploads; a separate plan.
+- **"Shared with me" as a source.** `--drive-shared-with-me` changes the remote's root and has no stable folder ID to bind. Add a shortcut-free copy into My Drive, or use a shared drive.
+- **Following shortcuts on request.** Needs a rule for targets outside the chosen folder and for double counting.
+- **A smarter `--verify-mode auto` for Drive.** Choosing `hash` automatically needs a per-destination table of shared checksum types; `content` stays the default.
+- **Resolving duplicate names.** `rclone dedupe` writes to Drive, which a read-only remote cannot do. Erawan reports them; the owner renames them in Drive.
+- **Files Google flags as abusive.** rclone needs `--drive-acknowledge-abuse` to download them; they fail and are reported as copy errors.
+- **Drive in `directories compare`, `duplicates` and `consolidate`.** Not tested with a Drive root in this plan.
+- **Reacting to Drive download quota errors.** No special pause; they surface as rclone errors and the job resumes later. `--daily-cap` already limits a day's copy.
+
+## Verification
+
+1. Run the full suite with no Drive remote configured: `python3 -m pytest -q tests`. Every existing test passes and the live Drive test is reported as skipped.
+2. Run the offline Drive tests: `python3 -m pytest -q tests/test_drive_source.py -v`. They cover a Google document row, a duplicated path, a changed folder ID on resume, the shortcut flag on the inventory, copy and check commands, and a negative size in the browser tree.
+3. Configure a read-only remote for the fixture account: `erawan drive configure --name erawan-test-drive`, then `rclone config show erawan-test-drive | grep scope`. The scope is `drive.readonly`.
+4. Prove the token cannot write: `rclone touch erawan-test-drive:erawan-write-probe.txt; echo "rc=$?"`. The exit code is not 0 and the file does not exist.
+5. Run the live measurements: `ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q tests/test_drive_live.py -v`. M‑1 to M‑7 each print their observed value and pass.
+6. Preview the fixture: `erawan backup plan erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture`. The summary shows the fixture's known counts for `google document, not copied` and `duplicate name in folder`, and no shortcut target appears in the rows.
+7. Run it to a local destination: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture --job drive-fixture`. It ends verified, and `find /tmp/erawan-drive-dest/fixture -type f | wc -l` equals the fixture's regular-file count.
+8. Point the same remote name at another folder with `rclone config update erawan-test-drive root_folder_id OTHER_ID`, then `erawan backup run --job drive-fixture; echo "rc=$?"`. It stops with `Source Drive folder changed`, prints both IDs, and copies nothing. Restore the setting afterwards.
+9. Run the fixture with exports: `erawan backup run erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/export --job drive-export --drive-docs export`, then `erawan backup status --job drive-export`. The exports exist at the destination and status shows them as copied and not verified, outside the verified count.
+10. Open the wizard, `erawan wizard`, choose **Google Drive…** and pick the fixture folder. The printed `plan` and `run` commands match steps 6 and 7.
+11. Check the help smoke tests: `erawan drive configure --help; erawan backup run --help | grep drive-docs`. Both exit 0 and show the new options.

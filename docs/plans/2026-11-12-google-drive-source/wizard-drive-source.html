@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<!-- Plan mockup: wizard source step with Google Drive. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — wizard: Google Drive source</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #0d1117; color: #e6edf3;
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; height: 48px;
+    padding: 0 20px; border-bottom: 1px solid #30363d; background: #161b22;
+  }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .tag {
+    margin-left: auto; font: 600 11px ui-monospace, Menlo, monospace;
+    color: #9198a1; border: 1px solid #30363d; border-radius: 10px; padding: 2px 8px;
+  }
+  main {
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 12px; padding: 12px; height: 852px;
+  }
+  .term {
+    border: 1px solid #30363d; border-radius: 8px; background: #010409;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .term h2 {
+    margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    background: #161b22; border-bottom: 1px solid #30363d; color: #9198a1;
+  }
+  .term h2 b { color: #e6edf3; }
+  pre {
+    margin: 0; padding: 10px 12px; flex: 1; overflow: hidden;
+    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre;
+  }
+  .g { color: #3fb950; } .w { color: #d29922; } .r { color: #f85149; }
+  .d { color: #8b949e; } .c { color: #58a6ff; } .n { background: #1f6feb33; color: #a5d6ff; }
+  .sel { color: #e3b341; font-weight: 700; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>erawan wizard · step 3/7 · Source directory — Google Drive route</h1>
+    <span class="tag">MOCKUP — NOT SHIPPED · new lines highlighted</span>
+  </header>
+  <main>
+    <div class="term">
+      <h2><b>A · Empty:</b> no Drive remote configured yet</h2>
+<pre>🧙 Erawan wizard · 3/7 · Source directory
+<span class="d">Use ↑/↓ or j/k to choose; Enter confirms. q quits.</span>
+
+    Enter or edit a local path
+    Browse directories…
+    Existing rclone remote directory
+<span class="sel">  ❯ <span class="n">Google Drive…</span></span>
+    Docker container path…
+
+<span class="n">  No Google Drive remote is configured.</span>
+<span class="n">  Erawan reads a Drive source and never writes to it, so the new</span>
+<span class="n">  remote asks Google for read-only access (scope drive.readonly).</span>
+
+<span class="n">  Remote name [gdrive]: </span>
+<span class="n">  Which Drive? (my-drive/shared-drive) [my-drive]: </span>
+<span class="n">  Own Google API client ID (Enter to use rclone's shared one): </span>
+<span class="n">  Open a browser on this machine to sign in? [yes]: </span></pre>
+    </div>
+    <div class="term">
+      <h2><b>B · Loaded:</b> read-only remote chosen, folder picked</h2>
+<pre>🧙 Erawan wizard · 3/7 · Source directory
+
+<span class="n">  Google Drive remotes: gdrive (read-only), work-drive (read-only)</span>
+  Configured source remote [gdrive]:
+<span class="g">  ✓ Selected source directory: gdrive:Photos/2026</span>
+<span class="g">  ✓ Readable directory: gdrive:Photos/2026</span>
+<span class="g">  ✓ Source is a configured remote.</span>
+<span class="n"><span class="g">  ✓ Google Drive access is read-only (drive.readonly).</span></span>
+<span class="n"><span class="g">  ✓ Bound to Drive folder ID 1aBcD…x9Z; a different account or</span></span>
+<span class="n"><span class="g">    folder under the same remote name will stop a resumed job.</span></span>
+<span class="n">  Google Docs, Sheets and Slides (skip/export) [skip]: </span>
+<span class="n"><span class="d">  skip   lists them in the plan and copies none (default)</span></span>
+<span class="n"><span class="d">  export copies docx/xlsx/pptx exports; these cannot be verified</span></span>
+<span class="n"><span class="d">         against Drive and are reported separately</span></span>
+<span class="n"><span class="d">  Shortcuts are not followed. Trashed files are not listed.</span></span></pre>
+    </div>
+    <div class="term">
+      <h2><b>C · Warning:</b> existing remote can write to Drive</h2>
+<pre>🧙 Erawan wizard · 3/7 · Source directory
+
+  Configured source remote [gdrive]: old-drive
+<span class="g">  ✓ Selected source directory: old-drive:Archive</span>
+<span class="g">  ✓ Readable directory: old-drive:Archive</span>
+<span class="g">  ✓ Source is a configured remote.</span>
+<span class="n"><span class="w">  ⚠ old-drive is authorized with scope "drive" (read and write).</span></span>
+<span class="n"><span class="w">    Erawan only reads a source, but this token could change or</span></span>
+<span class="n"><span class="w">    delete Drive files if another tool used it.</span></span>
+<span class="n">    Create a read-only remote for backups instead:</span>
+<span class="n"><span class="c">      erawan drive configure --name old-drive-ro</span></span>
+<span class="n">  Continue with old-drive anyway? [no]: </span></pre>
+    </div>
+    <div class="term">
+      <h2><b>D · Error:</b> sign-in failed, or no browser on this machine</h2>
+<pre>$ erawan drive configure --name gdrive
+<span class="d">Opening a browser to sign in to Google (read-only access)…</span>
+<span class="r">  ✗ Google sign-in did not finish: no token was saved.</span>
+<span class="d">    rclone: Failed to configure token: access_denied</span>
+    Nothing was written to ~/.config/rclone/rclone.conf.
+    Run the command again to retry.
+
+$ erawan drive configure --name gdrive --no-browser
+<span class="d">On a machine that has a browser and rclone, run:</span>
+<span class="c">    rclone authorize "drive" --drive-scope drive.readonly</span>
+  Paste the token it prints (input hidden):
+<span class="g">  ✓ Saved private rclone configuration to ~/.config/rclone/rclone.conf</span>
+<span class="g">  ✓ Drive listing works: gdrive: (read-only)</span>
+
+$ erawan drive configure --name gdrive
+<span class="r">  ✗ An rclone remote named gdrive already exists; choose another --name.</span></pre>
+    </div>
+  </main>
+</body>
+</html>

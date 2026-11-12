@@ -1,0 +1,63 @@
+# TODO — erawan
+
+**Status markers:** `[ ]` open · `[wip]` in progress · `[verify]` implemented, verification
+not yet run+recorded (run the linked plan's steps, paste raw output + PASS/FAIL back into
+the plan, then promote) · `[x]` done (`## Done` only).
+
+**Delegation tier:** the bracket also carries a `T0`–`T5` rank, tier last — `[T4]`,
+`[wip T2]`, `[verify T3]`. It says how much *thinking* the item needs, and `/next` uses it
+to dispatch to the cheapest model that can do the work:
+
+| Tier | Work | Goes to |
+|---|---|---|
+| `T0` | Mechanical lookup — grep, count, "which file defines X" | haiku, read-only |
+| `T1` | Mechanical edit with a known recipe | sonnet @ medium |
+| `T2` | Bounded implementation — one module, clear spec | sonnet @ high |
+| `T3` | Multi-file work against a settled plan — **default when unranked** | opus @ medium |
+| `T4` | Design *and* implementation; unknown root cause | opus @ high |
+| `T5` | Do it yourself inline — or it needs a human, hardware, or a vendor console | *(no agent)* |
+
+Ranking is itself `T5`: the orchestrator assigns tiers inline and never delegates that
+step, at any scale. Only `## Open` carries tiers — Watch, Parked and Done items are not
+dispatchable, and an item returning from Watch or Parked is ranked fresh. Full rubric:
+`~/CLAUDE.md` — Delegation.
+
+Plan-first: non-trivial work gets a `docs/plans/YYYY-MM-DD-<topic>.md` and an entry here.
+Check conformance with `task todo:lint`.
+
+## Open
+
+- [T4] **Google Drive as a backup source** — bind the Drive folder, report Google documents and duplicate names without copying them, skip shortcuts, add `erawan drive configure` (read-only) and a wizard route. T4: the first step measures rclone's Drive behaviour and its results can change the design. [plan](docs/plans/2026-11-12-google-drive-source.md)
+
+## Watch
+
+_Nothing being watched. Entries here are plain bullets: what to check, how often, and the
+trigger that promotes it back to Open._
+
+## Parked
+
+_Nothing parked. Entries here are plain bullets — intentionally shelved work, with the
+condition that would unpark it. A parked bullet may keep its tier (`- [T3] …`) so the
+ranking work is not thrown away; re-check it when the item is unparked._
+
+## Done
+
+_Nothing recorded yet. Newest first, one line each:_
+_`- [x] YYYY-MM-DD — [slug] what was done (~130 chars). See [plan](path).`_
+
+
+## Inbox — auto-captured plan deferrals
+
+_Auto-added from plan "Out of scope"/"Deferred" sections at commit time. Triage each into M1/M2/etc. and delete it here — it will not come back._
+
+<!-- BEGIN auto-captured-deferrals (managed by audit-plan-deferrals.sh — triage these into the curated sections above; the fingerprint ledger means a deleted item is NOT re-added) -->
+- [ ] **(triage)** **Drive as a destination.** Writing needs a writable scope, upload quota handling and duplicate-safe uploads; a separate plan. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:00c0b12bd7072da8 -->
+- [ ] **(triage)** **"Shared with me" as a source.** `--drive-shared-with-me` changes the remote's root and has no stable folder ID to bind. Add a shortcut-free copy into My Drive, or use a shared drive. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:2fe3e0682b1459c3 -->
+- [ ] **(triage)** **Following shortcuts on request.** Needs a rule for targets outside the chosen folder and for double counting. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:c594c933006314d4 -->
+- [ ] **(triage)** **A smarter `--verify-mode auto` for Drive.** Choosing `hash` automatically needs a per-destination table of shared checksum types; `content` stays the default. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:9c26fa50d9dfec74 -->
+- [ ] **(triage)** **Resolving duplicate names.** `rclone dedupe` writes to Drive, which a read-only remote cannot do. Erawan reports them; the owner renames them in Drive. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:93e83718b98f5ca5 -->
+- [ ] **(triage)** **Files Google flags as abusive.** rclone needs `--drive-acknowledge-abuse` to download them; they fail and are reported as copy errors. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:1e8d4a0915adb1e7 -->
+- [ ] **(triage)** **Drive in `directories compare`, `duplicates` and `consolidate`.** Not tested with a Drive root in this plan. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:82688a414e0d99aa -->
+- [ ] **(triage)** **Reacting to Drive download quota errors.** No special pause; they surface as rclone errors and the job resumes later. `--daily-cap` already limits a day's copy. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:fadca62fbee43a50 -->
+- [verify] **2026-11-12-google-drive-source** — Verification section present but no PASS recorded — run + record the steps. _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:ef64910ab720661a -->
+<!-- END auto-captured-deferrals -->
