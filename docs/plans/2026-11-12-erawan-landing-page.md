@@ -123,6 +123,14 @@ The preview below shows the opening and the beginning of the workflow examples. 
 
 <a href="2026-11-12-erawan-landing-page/mobile.svg"><img src="2026-11-12-erawan-landing-page/mobile-opening.svg" width="180" alt="Mobile opening: concise hero, gradient excerpt, and early workflow choices. Open the linked SVG for the entire design."></a>
 
+## As published — 12 November 2026
+
+Full-page captures of the live page at [indri.studio/apps/erawan/](https://indri.studio/apps/erawan/), taken after the site-matched palette, capability pills and Source link shipped (indri.studio `v0.1.288`). They include the studio header above the Erawan header. Captured with reduced motion on, so the header logo animation is still.
+
+[![Full-page capture of the published landing page at 1440 px wide: hero with the gradient excerpt, three workflow cards, connectivity matrix with status pills, wizard, verification and call to action.](2026-11-12-erawan-landing-page/live-desktop.png)](2026-11-12-erawan-landing-page/live-desktop.png)
+
+<a href="2026-11-12-erawan-landing-page/live-mobile.png"><img src="2026-11-12-erawan-landing-page/live-mobile.png" width="220" alt="Full-page capture of the published landing page at 390 px wide: the same sections stacked, with the workflow picker near the top and the matrix as three columns with notes under each row."></a>
+
 ## Visitor flow and resulting actions
 
 ![Visitor flow from recognizable examples into three distinct workflow choices, review states, local actions, and results.](2026-11-12-erawan-landing-page/visitor-flow.svg)
