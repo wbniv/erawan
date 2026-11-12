@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Public command-line entry point for Erawan."""
+
+from pathlib import Path
+import runpy
+import sys
+
+
+COMMANDS = {
+    ('backup', 'run'): ('backup.py', []),
+    ('backup', 'plan'): ('plan.py', []),
+    ('backup', 'rescan'): ('rescan.py', []),
+    ('backup', 'fidelity'): ('fidelity_view.py', []),
+    ('backup', 'status'): ('progress.py', []),
+    ('backup', 'watch'): ('progress.py', ['--watch']),
+    ('backup', 'remaining'): ('remaining.py', []),
+    ('backup', 'history'): ('progress.py', ['--history', '50']),
+    ('backup', 'deletions'): ('progress.py', ['--deletions', '50']),
+    ('backup', 'quarantine'): ('quarantine_cli.py', []),
+    ('backup', 'partials'): ('partials.py', []),
+    ('directories', 'browse'): ('browser.py', []),
+    ('directories', 'compare'): ('folder_cli.py', ['compare']),
+    ('directories', 'duplicates'): ('folder_cli.py', ['duplicates']),
+    ('directories', 'consolidate'): ('folder_cli.py', ['merge']),
+    ('directories', 'report'): ('folder_cli.py', ['report']),
+    ('r2', 'configure'): ('configure_r2.py', []),
+    ('r2', 'create-bucket'): ('create_r2_bucket.py', []),
+    ('settings', 'size-scan'): ('size_scan_policy.py', []),
+}
+
+HELP_LINES = (
+    ('wizard', 'Guided backup or directory consolidation setup'),
+    ('backup plan', 'Preview one backup job and its selected files'),
+    ('backup rescan', 'Review and adopt a new catalog revision'),
+    ('backup fidelity', 'Show the last restore preflight report'),
+    ('backup run', 'Start or resume a backup job'),
+    ('backup watch', 'Live progress and exclusion review'),
+    ('backup status', 'Snapshot of one job'),
+    ('backup remaining', 'Eligible files still to process'),
+    ('backup history', 'Recent uploads'),
+    ('backup deletions', 'Recent destination removals'),
+    ('backup quarantine', 'Held copies: list, restore, purge, reindex, lifecycle --print'),
+    ('backup partials', 'Unfinished uploads and .partial files; --cleanup --apply'),
+    ('directories browse', 'Read-only local, remote, or Docker browser and size map'),
+    ('directories compare', 'Compare two or more roots'),
+    ('directories duplicates', 'Find identical files; --apply links or deletes reviewed copies'),
+    ('directories consolidate', 'Review a union into KEEP; --apply copies and verifies'),
+    ('directories report', 'Generate an HTML or JSON consolidation outcome report'),
+    ('r2 configure', 'Configure an rclone R2 remote'),
+    ('r2 create-bucket', 'Create an R2 bucket after explicit confirmation'),
+    ('settings size-scan', 'Set automatic size scans for an unmetered remote'),
+)
+
+
+def show_help(group=None):
+    if group is None:
+        print('Erawan — review, copy, and consolidate files across disks and cloud storage')
+        print('\nUsage: erawan COMMAND [OPTIONS]\n')
+        for command, description in HELP_LINES:
+            print(f'  {command:<24} {description}')
+        print('\nRun erawan COMMAND --help for options.')
+    else:
+        names = ', '.join(command for family, command in COMMANDS if family == group)
+        print(f'Usage: erawan {group} COMMAND [OPTIONS]')
+        print(f'Commands: {names}')
+        if group == 'backup':
+            print('Destination removals are immediate by default: changed files overwrite '
+                  'the old copy and excluded copies are deleted.')
+            print('backup run --quarantine-days N instead holds replaced versions and '
+                  'excluded copies for N days.')
+            print('backup run --window "22:00-07:00" copies and verifies only inside a run '
+                  'window (24-hour clock, the job\'s --zone); outside it the job waits.')
+            print('backup run --daily-cap 50GiB copies at most that much per local day, one '
+                  'file at a time; then the job waits for the next day.')
+            print('backup run --chunk-size 16MiB --upload-concurrency 8 shapes S3 multipart '
+                  'uploads; memory is transfers x chunk x concurrency.')
+        print(f'Use erawan {group} COMMAND --help for options.')
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+        show_help()
+        return 0 if len(sys.argv) > 1 else 2
+    group = sys.argv[1]
+    if group == 'wizard':
+        filename, initial_args, rest = 'wizard.py', [], sys.argv[2:]
+    elif group in ('backup', 'directories', 'r2', 'settings'):
+        if len(sys.argv) == 2 or sys.argv[2] in ('-h', '--help'):
+            show_help(group)
+            return 0 if len(sys.argv) > 2 else 2
+        key = (group, sys.argv[2])
+        if key not in COMMANDS:
+            print(f'Unknown command: {group} {sys.argv[2]}', file=sys.stderr)
+            show_help(group)
+            return 2
+        filename, initial_args = COMMANDS[key]
+        rest = sys.argv[3:]
+    else:
+        print(f'Unknown command: {group}', file=sys.stderr)
+        show_help()
+        return 2
+    script = Path(__file__).resolve().with_name(filename)
+    sys.argv = [str(script), *initial_args, *rest]
+    runpy.run_path(str(script), run_name='__main__')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,29 @@
+# Verbatim rclone 1.75.1 log lines from docs/plans/2026-10-17-erawan-quarantine/spike-results.txt.
+# [r2 backup-dir copy] spike lines 62-67
+2026/10/17 18:01:59 INFO  : d.txt: Copied (server-side copy)
+2026/10/17 18:01:59 INFO  : sub/e.txt: Copied (server-side copy)
+2026/10/17 18:02:00 INFO  : d.txt: Deleted
+2026/10/17 18:02:00 INFO  : sub/e.txt: Deleted
+2026/10/17 18:02:01 INFO  : d.txt: Copied (new)
+2026/10/17 18:02:01 INFO  : sub/e.txt: Copied (new)
+# [s3 backup-dir copy, --s3-no-check-bucket] spike lines 205-210
+2026/10/17 18:03:32 INFO  : d.txt: Copied (server-side copy)
+2026/10/17 18:03:32 INFO  : d.txt: Deleted
+2026/10/17 18:03:32 INFO  : sub/e.txt: Copied (server-side copy)
+2026/10/17 18:03:33 INFO  : sub/e.txt: Deleted
+2026/10/17 18:03:33 INFO  : d.txt: Copied (new)
+2026/10/17 18:03:33 INFO  : sub/e.txt: Copied (new)
+# [r2 move --files-from0] spike lines 32-37
+2026/10/17 18:01:45 INFO  : c.bin: Copied (server-side copy)
+2026/10/17 18:01:46 INFO  : sub/b.txt: Copied (server-side copy)
+2026/10/17 18:01:46 INFO  : c.bin: Deleted
+2026/10/17 18:01:46 INFO  : a.txt: Copied (server-side copy)
+2026/10/17 18:01:46 INFO  : sub/b.txt: Deleted
+2026/10/17 18:01:46 INFO  : a.txt: Deleted
+# [s3 move --files-from0] spike lines 157-162
+2026/10/17 18:03:01 INFO  : c.bin: Copied (server-side copy)
+2026/10/17 18:03:01 INFO  : a.txt: Copied (server-side copy)
+2026/10/17 18:03:01 INFO  : c.bin: Deleted
+2026/10/17 18:03:02 INFO  : a.txt: Deleted
+2026/10/17 18:03:02 INFO  : sub/b.txt: Copied (server-side copy)
+2026/10/17 18:03:02 INFO  : sub/b.txt: Deleted

@@ -1,0 +1,964 @@
+.TH ERAWAN 1 "October 2026" "Erawan" "User Commands"
+.SH NAME
+erawan \- review, copy, and consolidate files across disks and cloud storage
+.SH SYNOPSIS
+.B erawan wizard
+.RI [ --color " auto|always|never" ]
+.RI [ --workflow " backup|consolidate|duplicates" ]
+.RI [ --root " ROOT ..." ]
+.RI [ --min-size " SIZE" ]
+.RI [ --keep " ROOT" ]
+.RI [ --destination " local|r2|s3|remote|docker|ssh" ]
+.RI [ --resume-job " NAME" | --resume-state-dir " DIR" ]
+.br
+.B erawan backup run
+.I SOURCE DEST
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --exclude-file " FILE" ]
+.RI [ --dest-mount " DIR" ]
+.RI [ --require-mount ]
+.RI [ --verify | --no-verify ]
+.RI [ --verify-mode " auto|size|hash|content" ]
+.RI [ --accept-fidelity-loss ]
+.RI [ --accept-ssh-host-key " SHA256:FINGERPRINT" ]
+.RI [ --delete-source-after-verify ]
+.RI [ --one-file-system ]
+.RI [ --min-size " SIZE" ]
+.RI [ --max-size " SIZE" ]
+.RI [ --min-age " DURATION" ]
+.RI [ --max-age " DURATION" ]
+.RI [ --max-prune-files " N" ]
+.RI [ --max-prune-bytes " SIZE" ]
+.RI [ --quarantine-days " N" ]
+.RI [ --transfers " N" ]
+.RI [ --checkers " N" ]
+.RI [ --bwlimit " LIMIT" ]
+.RI [ --window " WINDOW|off" ]
+.RI [ --window-end " soft|hard" ]
+.RI [ --zone " IANA" ]
+.RI [ --daily-cap " SIZE|off" ]
+.RI [ --chunk-size " SIZE|off" ]
+.RI [ --upload-concurrency " N|off" ]
+.RI [ --accept-memory ]
+.br
+.B erawan backup run
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path"
+.BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --exclude-file " FILE" ]
+.RI [ --dest-mount " DIR" ]
+.RI [ --require-mount ]
+.RI [ --verify | --no-verify ]
+.RI [ --verify-mode " auto|size|hash|content" ]
+.RI [ --accept-fidelity-loss ]
+.RI [ --accept-ssh-host-key " SHA256:FINGERPRINT" ]
+.RI [ --delete-source-after-verify ]
+.br
+.B erawan backup plan
+.RI [ SOURCE " DEST" | --job " NAME" | --state-dir " DIR" ]
+.RI [ --verify-mode " auto|size|hash|content" | --no-verify ]
+.RI [ --delete-source-after-verify | --no-delete-source-after-verify ]
+.RI [ --quarantine-days " N" ]
+.RI [ --window " WINDOW" ]
+.RI [ --window-end " soft|hard" ]
+.RI [ --zone " IANA" ]
+.RI [ --bwlimit " LIMIT" ]
+.RI [ --daily-cap " SIZE" ]
+.RI [ --chunk-size " SIZE" ]
+.RI [ --upload-concurrency " N" ]
+.RI [ --accept-memory ]
+.RI [ --limit " N" ]
+.br
+.B erawan backup rescan
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --adopt ]
+.RI [ --limit " N" ]
+.br
+.B erawan backup fidelity
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.br
+.B erawan backup status
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.br
+.B erawan backup watch
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --discover-state-dir " DIR" ]
+.br
+.B erawan directories browse
+.RI [ LOCATION | --job " NAME" | --state-dir " DIR" ]
+.RI [ --endpoint " source|dest" ]
+.br
+.B erawan settings size-scan
+.I REMOTE
+.I on|off|show
+.br
+.B erawan directories compare
+.I ROOT_A ROOT_B
+.RI [ ROOT_C ... ]
+.RI [ --no-content-matches ]
+.RI [ --json " FILE" ]
+.RI [ --limit " N" ]
+.br
+.B erawan directories duplicates
+.I ROOT
+.RI [ ROOT ... ]
+.RI [ --min-size " SIZE" ]
+.RI [ --prefer " PREFIX" ...]
+.RI [ --json " FILE" ]
+.RI [ --limit " N" ]
+.RI [ --text ]
+.RI [ --show-skipped ]
+.br
+.B erawan directories duplicates
+.BI --apply " REVIEWED.json"
+.RI [ --dry-run ]
+.RI [ --journal " FILE" ]
+.br
+.B erawan directories duplicates
+.BI --undo " JOURNAL"
+.RI [ --run " RUN_ID" ]
+.RI [ --dry-run ]
+.br
+.B erawan directories consolidate
+.BI --keep " KEEP"
+.BI --from " FROM"
+.RI [ --from " FROM ..." ]
+.RI [ --apply ]
+.RI [ --delete-sources-after-verify ]
+.RI [ --accept-metadata-loss ]
+.RI [ --journal " FILE" ]
+.RI [ --resolution-file " FILE" ]
+.RI [ --json " FILE" ]
+.br
+.B erawan directories consolidate
+.BI --recover-journal " FILE"
+.br
+.B erawan directories report
+.BI --journal " FILE"
+.RI [ --run " ID" ]
+.RI [ --format " html|json" ]
+.RI [ --output " FILE" ]
+.br
+.B erawan backup remaining
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --limit " N" ]
+.RI [ --paths-only | --checksums ]
+.br
+.B erawan backup history
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.br
+.B erawan backup deletions
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.br
+.B erawan backup quarantine list
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ GLOB ]
+.br
+.B erawan backup quarantine restore
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --run " RUN" ]
+.RI [ --force ]
+.RI [ --to " DIR" ]
+.RI [ GLOB ]
+.br
+.B erawan backup quarantine purge
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI ( --run " RUN" | --older-than " DAYS" | --all )
+.RI [ --apply ]
+.br
+.B erawan backup quarantine reindex
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --apply ]
+.br
+.B erawan backup quarantine lifecycle --print
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.br
+.B erawan backup partials
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --cleanup " [" --apply ]]
+.RI [ --older-than " DURATION" ]
+.br
+.B erawan r2 configure
+.BI --bucket " NAME"
+.RI [ --remote " NAME" ]
+.RI [ --account-id " ID" ]
+.RI [ --jurisdiction " default|eu|us|fedramp" ]
+.RI [ --config-file " FILE" ]
+.RI [ --service " NAME" ]
+.br
+.B erawan r2 create-bucket
+.I NAME
+.RI [ --account-id " ID" ]
+.RI [ --jurisdiction " default|eu|us|fedramp|fedramp-high" ]
+.SH DESCRIPTION
+Erawan catalogs a local, configured rclone, or running Docker source directory
+once, copies eligible files in batches, accepts exclusion-file edits while
+running, removes newly excluded
+objects from the destination, then reconciles and checks the eligible files.
+Source files are kept unless --delete-source-after-verify is explicitly set.
+Use a destination directory or object prefix dedicated to one job.
+.PP
+Each source and destination pair needs its own persistent state directory.
+The state directory is bound to the normalized source, destination, exclusion
+file, mount requirement, and nonsecret remote endpoint identity. A mismatched
+job is rejected. For a local source, state and exclusions must be outside it.
+.PP
+A named job keeps its state under
+.IR "${XDG_STATE_HOME:-$HOME/.local/state}/erawan/NAME" .
+For status, watch, remaining, history, and deletions, the sole running job is
+selected automatically. If no job is running, a sole named job is selected.
+If several jobs are running, specify --job NAME.
+.SH COMMANDS
+.TP
+.B wizard
+Prepare a new mounted local, Cloudflare R2, AWS S3, configured rclone remote,
+running Docker container, or Linux SSH rsync job, or resume an existing job. Choose a local,
+remote, or Docker source. Validate the
+source, job binding, destination mount or listable remote ancestor, then
+print read-only plan and shell-ready run commands. It does not start a backup.
+Use --destination to select a new destination without the menu, or --resume-job
+or --resume-state-dir to load a saved binding and catalog. Optional prompts
+cover filesystem boundaries, size and age selection, prune limits, transfer
+settings, verification level, and source deletion after full-content checks.
+Use arrow keys or j/k and Enter to choose a job mode, destination, or remote.
+Type :back at a text prompt to revisit the previous step or :quit to exit.
+The default check is read-only; an optional, explicitly confirmed remote probe
+uploads, reads, and deletes a small object under the selected destination. Bucket
+versioning may retain versions or delete markers after the delete request.
+When the executable is on PATH, printed commands use erawan. A source
+checkout without it on PATH prints the local path to the same entry point.
+Color defaults to auto and respects NO_COLOR; --color always forces it, and
+--color never disables it.
+An opening terminal choice selects backup or selected-directory consolidation.
+Use --workflow consolidate with repeated --root and one --keep for a repeatable
+read-only comparison and merge-plan review. The wizard prints apply commands but
+does not execute them. The Find duplicate files choice, or --workflow duplicates
+with repeated --root and an optional --min-size, asks for roots and a minimum size
+and opens the duplicate review.
+.TP
+.B backup run
+Start or resume the backup. The same arguments and state directory resume an
+interrupted job. Use exactly two positional paths or both --source and --dest;
+the forms cannot be mixed. If --job is omitted, a matching existing job is
+reused or a stable short name is generated from both paths. One runner at a
+time is allowed for each state directory.
+For rclone destinations, before copy or prune a default restore preflight tests a disposable fixture on
+the selected destination and saves fidelity-report.json. The runner requests
+supported metadata with rclone --metadata. Lost or unverified attributes pause
+the run; --accept-fidelity-loss overrides attribute findings for one invocation.
+Probe and cleanup errors remain hard pauses.
+For local and running-Docker sources, per-file attribute signatures make a
+later mode, owner, xattr, link-target, size, or timestamp change force an
+exact-path reupload with --ignore-times. A saved job without signatures refreshes
+its selected files once. Changed directory mode, ownership, or xattrs pause
+with a recurring fidelity warning; child-file reupload does not repair them.
+.TP
+.B backup fidelity
+Show the saved preflight report for --job NAME or --state-dir DIR, including
+observed attributes, restore results, and whether an override was used.
+.TP
+.B backup plan
+Read a proposed source or an existing job without writing state or endpoint
+files. Print action counts, selected verification mode, and tab-separated
+per-file actions sorted by size. Verification and source-deletion flags can
+preview proposed settings for an existing job without changing its saved state.
+Remote equality and destination deletion decisions are provisional. Use
+--limit 0 to list every action row. Missing source files in older catalogs
+are shown separately.
+.TP
+.B backup rescan
+Scan a saved job between runs and save a proposed catalog revision. Show added,
+changed, missing, and unknown paths with eligible file and byte totals. Run again
+with --adopt after review; it rescans and refuses a stale proposal. Adoption
+archives the prior catalog, resets the cursor, and requires another backup run to
+copy and verify the new selection. Missing source paths do not delete destination
+objects. Source-deletion jobs cannot be revised.
+.TP
+.B backup status
+Print one exclusion-adjusted progress snapshot and rough ETA. Its quarantine
+line reads "Quarantine: off \[pc] excluded copies are deleted immediately" by
+default; with --quarantine-days it shows replaced and excluded objects and
+bytes held, and the oldest run, from the local index.
+.TP
+.B backup watch
+Show the live curses progress display. Press q or Ctrl+C to leave the viewer;
+the backup continues separately. Without --job or --state-dir, watch waits for
+the sole running job and attaches when it starts; stopped job status is not
+shown as live progress. Progress meters and the current phase precede a colored
+source-to-destination route. Source work appears on the source branch, and live
+copy, comparison, and prune activity appears below the destination. Every active
+transfer is listed; scroll when the list exceeds
+the terminal height.
+During the final exclusion-edit pause, a countdown updates every second.
+Use --discover-state-dir DIR to include an active job in an explicit state
+directory; multiple active jobs require an explicit selector.
+Press s to browse the job's source, d to browse its destination, or b to open
+both as tabs. Esc returns to the dashboard. The runner continues while the
+browser is open.
+Press m to review files by descending size. Space marks a file, Enter writes
+all marked paths as exact rules to this job's exclusion file, and 1 writes the
+highlighted path immediately. Arrow keys and PgUp/PgDn navigate; r refreshes,
+and m, q, or Esc returns to the dashboard. A completed job shows saved included
+catalog paths, not proof of remote existence; changes apply when that job runs
+again with its source available.
+On a wide terminal a catalog-byte directory tree appears beside the file list.
+Press t to cycle file, tree, and proportional-map focus. Enter opens a selected
+directory and h returns to its parent. Press f on a directory to review its exact
+file count, bytes, stages, and selectable file-rule count; y marks only those
+existing exact paths. Return to file focus and press Enter to write the marks.
+On a truecolor terminal, the catalog treemap shades each directory in a stable
+color and direct files in slate. Tile area is proportional to current catalog
+bytes; drawing it does not rescan the source. Labels and glyphs remain visible
+without truecolor.
+The dashboard may show the three largest pending directories from a background
+saved-catalog snapshot, labelled with its cursor.
+If the viewer is already open when its code is updated, exit with q and start
+watch again to load the new code. Quitting the viewer does not stop the runner.
+During checks of existing local files on Linux, open files may have per-file
+read-position bars. The later content-verification phase shows verified-file
+and content-read progress before optional source deletion.
+.TP
+.B directories browse
+Open a read-only curses browser for a local directory or an rclone
+REMOTE:PATH. A job selector opens SOURCE and DEST tabs; --endpoint dest
+starts on the destination tab. With no arguments, the sole active job opens
+automatically; otherwise a location picker appears. Arrow keys navigate,
+Enter opens a directory or file details, Tab switches job endpoints, / filters,
+n/S/M sort by name/size/time, p previews at most 64 KiB of text, y copies the
+exact selected path when clipboard support is available, and r refreshes.
+Esc returns to watch when embedded there; q quits a standalone browser.
+Remote prefixes are listed one at a time and can incur API requests.
+Local paths start a separate read-only recursive metadata scan automatically.
+The size tree and nested proportional treemap appear when the scan finishes;
+t moves focus among the list, tree, and map. While scanning, the browser shows
+visited directory/file counts and elapsed time; x cancels the scan. Unreadable
+children are skipped and make the displayed sizes lower bounds, explicitly
+marked partial. The scan does not follow links or cross filesystem boundaries.
+On a truecolor terminal, each top-level directory has a stable shaded hue and
+nested tiles inherit it. An amber border marks selection. Tree bars show a
+node's share of its parent; the printed percentage uses the scanned root.
+Without truecolor the Unicode glyph map and bars remain. Colors never change
+the size totals or reveal aggregate tiles before the scan finishes.
+For an rclone remote, z opens an exact-path confirmation before any
+additional recursive LIST requests, which may be billed. Enter starts that
+metadata scan; Esc leaves it off. Object contents are not downloaded.
+Set automatic scans for an unmetered remote with
+erawan settings size-scan REMOTE on. The comma-separated
+ERAWAN_AUTO_SIZE_REMOTES environment variable remains an override;
+R2 and S3 still require z.
+Both scanners cap their inventories at 250,000 entries.
+Press c to collect selected directory roots, x to remove one, and g to compare
+two or more collected roots. The comparison summary offers k to choose KEEP.
+.TP
+.B directories compare
+Read and compare two or more selected local directories or rclone prefixes by
+relative path and complete SHA-256. With no roots on a terminal, open the
+interactive picker. --no-content-matches skips the cross-path content pass and
+can understate directional coverage. --json writes exact-path results and
+computed complete digests outside selected local roots; --limit 0 prints all
+detail rows. Remote reads may
+incur API, data transfer, or download charges; there is no advance cost estimate.
+In the terminal summary, press 1 for relative paths, / to filter them, and
+Enter on a path to view full locations and calculated SHA-256 values.
+The summary also shows classified byte maps; t opens a navigable directory tree
+and larger map. Tab selects another root. Covered, unique/unverified, and
+conflict bytes are separate; no physical-space saving is inferred.
+Truecolor maps use green for verified coverage, blue for unique/unverified
+bytes, amber for peer or keep-both copies, and red for conflicts. Labels and
+glyphs provide the same status meaning without color. Displaying the map
+issues no additional remote LIST or GET requests.
+.TP
+.B directories duplicates
+Find files with identical content anywhere under one or more local roots.
+The scan is read-only: nothing is deleted, moved, or linked until a reviewed
+report is applied with --apply. At least one root is required.
+The walk does not follow symlinks or cross devices, and records each inode once;
+hard-linked paths are listed as aliases and never counted. Files below
+--min-size (default 1M; K, M, G, and T are binary units) are ignored. Same-size
+files are compared by a digest of their first and last 64\ KiB, and only files
+that still match are read in full for SHA-256; a file that changes while it is
+read is skipped. The kept copy in each group is chosen by earliest root, then the
+first matching --prefer prefix, then oldest modification time, then fewest path
+components, then lexical order. Reclaimable bytes per group are size times the
+number of other inodes, attributed to the directories holding those copies.
+--text prints the funnel, directory totals, the largest groups (--limit N, 0 for
+all), and a directories consolidate command for the sibling pair sharing the
+most bytes. --json writes every group and member to a new mode-0600 file
+outside all roots and never replaces an existing file. --show-skipped lists
+unreadable and changed files. Remote, Docker, and overlapping roots are refused.
+Without --text or --json on a terminal, a staged progress screen shows the walk,
+size groups, sample hashes, and complete SHA-256 with bytes read, rate, and time
+left; Esc cancels and discards the partial result. The review shows a map of
+reclaimable bytes by directory and the largest groups. Enter lists a group's
+members, t opens the navigable directory tree, k chooses the kept copy, p sets a
+prefer prefix and re-applies the policy without rescanning, w writes the reviewed
+JSON under the same rules as --json, and c prints the directories consolidate
+command for the sibling pair sharing the most bytes. Esc quits.
+.IP
+Each group carries a tag from its paths: store (git objects, Terraform
+providers, package caches), build (untracked build output), tracked (tracked by
+git, from one git ls-files per repository), container (container runtime
+storage), or other. In the review, a cycles the selected group's action between
+none, link, delete and none, L marks every store group for link, and a in the by-directory
+view (2) cycles actions for groups with a copy under the selected directory. Container
+image layers are never offered. The header shows marked totals by tag, and w
+prints the --apply --dry-run command for the written report (version 2, with an
+action per group).
+.IP
+--apply REVIEWED.json links the marked copies to their kept copy. A preflight
+over every marked group, repeated for each copy just before it changes, requires
+the scan identity (device, inode, size, mtime, ctime) of keeper and copy, a
+complete SHA-256 equal to the report's, a link count equal to the paths found,
+the same filesystem, owner, group, mode apart from write bits, and extended
+attributes; container storage is refused. A copy whose mtime alone differs
+takes the keeper's mtime. Refused copies are listed with their reasons and left
+untouched. --dry-run prints the plan, refusals, mtime and write-bit changes,
+bytes read, and free space, and changes nothing. Before a group's first link the
+keeper's write bits are cleared and its mode journaled, so linked files are
+read-only: a plain cp onto one fails with "Permission denied". Each link goes to
+a temporary .erawan-link-RUN-N name and is renamed over the path. The
+append-only events.jsonl journal (one fsync per event) and a snapshot of the
+report live under $XDG_STATE_HOME/erawan/duplicates/<roots digest>/; --journal
+FILE chooses another. Ctrl-C stops after the current copy; rerunning the same
+--apply resumes the run, removes stray temporary names, and prints Nothing left
+to do when it is complete. A version-1 or unmarked report is refused.
+Groups marked delete remove eligible copies after identity and digest checks.
+Git stores, tracked files, container storage and external hard links are refused.
+Deletion preserves the keeper and records each copy's own metadata. Undo uses
+any surviving member with the recorded digest and never overwrites an occupied
+deleted path; retain a surviving copy for undo. Free space is checked per
+destination filesystem.
+.IP
+--undo JOURNAL reverses one run (--run RUN_ID, default the latest), last change
+first: each linked path becomes an independent copy with its original mode,
+owner, group, mtime, and extended attributes, checked against the journaled
+SHA-256, and keepers get their original mode back. Undo refuses before changing
+anything when free space is below the bytes the run freed. --dry-run previews.
+.TP
+.B directories consolidate
+Plan a union of one KEEP directory and one or more FROM directories. By default this
+prints a read-only plan. --apply copies missing paths into a local KEEP, or
+ordinary files into configured AWS S3 or Cloudflare R2 KEEP prefixes, without
+replacing any existing KEEP entry, then verifies complete SHA-256 content.
+The object-store route uses conditional PutObject, stages one file at a time,
+and has a 5 GB per-file limit. Other remote KEEP backends remain blocked.
+Conflicts remain unresolved and keep the affected FROM root intact.
+--resolution-file accepts a JSON list of explicit keep-both mappings with
+source (one-based FROM index), path (original relative path), and target (fresh
+relative KEEP path) for file, symlink, or entire directory-subtree conflicts.
+In the interactive plan, press 2, select a conflict, and press Enter to enter
+a fresh keep-both path.
+The summary partitions each FROM root's source lengths into already in KEEP,
+planned copy, copy supplied by another FROM, keep-both copy, and unresolved
+conflict; t opens the per-root directory tree and map. These figures do not
+override full verification or the source-removal gate.
+The truecolor map uses green for already in KEEP, blue for planned copy,
+amber for peer or keep-both copy, and red for unresolved conflict. The
+gradient is decorative; tile area and displayed source bytes carry the
+measurements. The map does not mean a copy has finished or bytes are safe to
+reclaim.
+--delete-sources-after-verify requires --apply. Local FROM removal into local
+KEEP needs complete verification and stable identity. Versioned AWS S3 FROM
+deletion removes only the exact verified current object versions and requires
+--accept-metadata-loss. Older S3 versions and newer concurrent versions remain.
+R2, other remote FROM backends, Docker FROM, and local FROM removal into object
+storage remain blocked. --journal selects a durable event journal outside the
+selected roots. Rerun the same command after interrupted local per-entry
+removal. --recover-journal rechecks retained content and completes an
+interrupted local root-removal record or AWS version deletion.
+Apply prints a run ID, journal path, and report command. In the interactive
+result screen, press r and choose HTML or JSON. Consolidate --json exports the
+read-only action plan, not observed outcomes.
+.TP
+.B directories report
+Generate a historical outcome report from a consolidation journal without
+rescanning KEEP or FROM. The latest run is selected by default; --run ID
+selects an older attempt. --format html is readable and printable; --format
+json exports the same outcome data for scripts. The output is a new private
+mode-0600 file beside the journal unless --output names another new path
+outside all selected local roots. Existing output files are not replaced.
+Complete means apply returned without blockers, partial means it returned
+with blockers, and interrupted means no durable completion event exists.
+The report shows copied and verified entries, blockers, source-removal and
+metadata-gate results, and per-entry paths. It records verification at apply
+time, not current integrity or physical storage savings. Older journals lack
+the run evidence required for a report; use a new journal for a new apply.
+.TP
+.B backup remaining
+List eligible catalog files at or beyond the cursor, sorted by source size
+descending. The default output is TSV: size, stage, path. The summary and
+header are printed to stderr. BATCH entries may already be transferring.
+--group-by-directory switches to a top-level directory summary with file counts,
+source byte totals, shares, and proportional bars. --limit caps displayed
+directory rows while the header still totals the complete current set. It cannot
+be combined with --paths-only or --checksums. Default TSV output is unchanged.
+.TP
+.B backup history
+Show the last 50 uploaded file names from the rclone log.
+.TP
+.B backup deletions
+Show the last 50 destination deletions from the rclone log. The copy and
+delete lines of quarantine moves are left out.
+.TP
+.B backup quarantine list
+Print held runs with reason, objects, bytes, days held and expiry date from
+the local quarantine.sqlite3 index, or the held objects matching GLOB. Makes
+no request to the destination.
+.TP
+.B backup quarantine restore
+Move held excluded copies matching GLOB back to the destination and check
+each by size. Refuses, changing nothing, while an exclusion rule (named by
+file and line) or a size or age limit still matches, when a replaced version
+matches without
+.BR --to ,
+when a path is held in several runs without
+.BR --run ,
+and while the job's backup pass runs. An occupied target is skipped unless
+.BR --force ,
+which first quarantines the live copy.
+.B --to
+.I DIR
+copies held files out instead and leaves them to expire.
+.TP
+.B backup quarantine purge
+Preview whole run folders chosen by
+.BR --run ,
+.B --older-than
+or
+.BR --all ;
+.B --apply
+deletes them permanently after journaling. Refuses while the job's backup
+pass runs. A missing or unreadable index stops list, restore and purge, and
+the message names the reindex command that rebuilds it.
+.TP
+.B backup quarantine reindex
+List the quarantine folder once, read-only, and compare it with the local
+index: adopted (in the bucket only), expired (in the index only), resized,
+and unrecognized files, which are never indexed or touched. Previews by
+default;
+.B --apply
+writes the index and journals one reindex event. An unreadable index is
+renamed to quarantine.sqlite3.corrupt-STAMP, never deleted, and rebuilt from
+the listing. A run marked purged that still has files is held again. Refuses
+while the job's backup pass runs. Uses only rclone lsjson.
+.TP
+.B backup quarantine lifecycle --print
+Print, on stdout, an S3 lifecycle rule that expires the job's
+\&.erawan-quarantine/JOB/ prefix after the retention period, and on stderr
+the caveats: putting it replaces the bucket's whole rule set, so merge with
+the saved existing rules first; age counts from LastModified, which a move
+resets; the provider expires objects on its own, so list may still show them.
+Erawan never applies the rule and makes no network call. Refused for jobs
+with quarantine off, local destinations and non-S3 remotes. With quarantine
+on,
+.B backup plan
+also prints a cost estimate for R2 and AWS S3 us-east-2 from a dated price
+table; other destinations are shown as unpriced.
+.TP
+.B backup partials
+List what interrupted uploads left behind; read-only unless
+.B --cleanup --apply
+is given. On R2 and S3 it lists unfinished multipart uploads under the job's
+destination with key, start time and age from rclone backend
+list-multipart-uploads; rclone reports no parts or size, so none is shown or
+priced, and credentials that cannot list read unknown, never zero. On local,
+SFTP and other rclone destinations it lists rclone's NAME.XXXXXXXX.partial temp
+files (eight hex digits; a SIGKILLed copy leaves one, SIGTERM none) with count
+and bytes. --older-than DURATION, default 24h and at least 1h, selects which;
+--cleanup previews and --cleanup --apply removes them. Object-store cleanup
+runs rclone backend cleanup -o max-age only after a bucket-wide listing shows
+no older upload outside the destination; otherwise it refuses and removes nothing.
+Live S3 measurements with rclone 1.75.1 show that cleanup uses a string prefix:
+photos also matches photosynth. The conservative bucket-wide guard remains.
+Cleanup waits while a backup pass runs and journals only confirmed removals.
+A failed follow-up listing reports removal as unverified; uploads still listed
+report incomplete cleanup.
+R2's default incomplete-upload expiry is 7 days and can be overridden by bucket
+lifecycle rules. S3 needs an abort lifecycle rule for age-based expiry.
+Live S3/R2 tests with rclone 1.75.1 resent the full file after forced interruption,
+even with retained parts. Soft cutoff finished the object; the rerun skipped it.
+.TP
+.B settings size-scan
+Show or set whether a configured unmetered remote scans its size tree
+automatically. R2 and S3 require explicit per-scan confirmation.
+.TP
+.B r2 configure
+Prompt for Cloudflare R2 S3 credentials, write a private rclone remote
+configuration, and check bucket access. The bucket and token must exist first.
+.TP
+.B r2 create-bucket
+Create a private Cloudflare R2 bucket using a separately prompted management
+token. The token is not saved by Erawan.
+.SH RUN OPTIONS
+.TP
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path"
+Readable local directory, configured rclone remote, or running
+docker://CONTAINER/absolute/path directory to copy.
+Remote sources are inventoried without staging the tree locally; source
+deletion is unavailable for them.
+.TP
+.BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
+Dedicated directory on a configured rclone remote, or an absolute directory
+below a writable mounted filesystem, or a dedicated path inside a running
+Docker container. S3/R2 require a bucket plus a dedicated
+prefix; SMB requires a share plus a dedicated directory. A bucket or share
+root and the system root filesystem are rejected because exclusion changes
+can delete matching destination files. For SFTP, REMOTE:/path is absolute
+on the server while REMOTE:path is relative to the account home.
+.PP
+For a local source and Linux peer, ssh://[user@]host[:port]/absolute/path uses
+rsync over pinned, noninteractive SSH. Verify the offered SHA256 host-key
+fingerprint independently, then pass --accept-ssh-host-key on the first run.
+The job saves known_hosts privately and refuses a changed key. Rsync uses
+block-delta copy, partial-file resume, -aHAXsS preservation, and a final
+checksum dry run that must report no itemized differences. Exclusion pruning
+uses exact missing-file arguments, not a recursive mirror. This route refuses
+source deletion, quarantine, a daily cap, and prune-budget flags. Run windows
+require --window-end hard. A disposable round trip checks content, mode,
+ownership, time, hard links, symlinks, empty directories, sparse layout,
+xattrs, and ACLs on the actual peer before copy or prune.
+.PP
+Docker paths use the active Docker context and require access to the running
+container's merged filesystem. The saved job binds the immutable container ID
+and context; a changed or stopped container stops the run incomplete. Docker
+source deletion is unavailable. For a host-accessible container bind mount, use
+its host path as a local endpoint.
+.TP
+.BI --dest-mount " DIR"
+Optional explicit mount point for a local destination. By default, the runner
+finds the mount containing the destination's parent. It stops if that mount
+disappears, becomes read-only, or changes filesystem during the job.
+.TP
+.BI --state-dir " DIR"
+Explicit private persistent catalog, cursor, cache, logs, and lock for this job.
+Optional alternative to --job NAME.
+.TP
+.BI --job " NAME"
+Short name for the job's state directory under the user state root. Use this
+or --state-dir DIR. If both are omitted, the runner reuses a job with the same
+source and destination or derives a readable name with a short path hash.
+.TP
+.BI --exclude-file " FILE"
+Optional editable UTF-8 file of source-relative exclusion rules. New jobs
+default to exclude.txt in their state directory, created empty on first run.
+When this option is omitted for an existing job, its bound file is reused.
+.TP
+.B --require-mount
+Require a non-root mount containing the local source at startup and during the
+run. The source may be the mount point or a directory below it. Unavailable or
+changed mounts stop the job. This option does not apply to remote sources.
+.TP
+.B --one-file-system
+Skip nested directories on another device in both the local source catalog and
+rclone. Bind mounts on the same device need separate handling. This option
+does not apply to remote sources.
+.TP
+.BI --min-size " SIZE"
+Exclude source files smaller than SIZE. Accept bytes or suffixes such as MiB.
+.TP
+.BI --max-size " SIZE"
+Exclude source files larger than SIZE.
+.TP
+.BI --min-age " DURATION"
+Exclude files newer than DURATION, such as 7d. The age reference is fixed
+when the job is created.
+.TP
+.BI --max-age " DURATION"
+Exclude files older than DURATION. Size and age failures are removed from
+progress totals and final verification, and any matching destination copy is
+selected for deletion.
+.TP
+.BI --max-prune-files " N"
+Pause destination exclusion cleanup if the job-wide reserved deletion count
+would exceed N. Rerun with a higher value after review to allow more.
+.TP
+.BI --max-prune-bytes " SIZE"
+Pause destination exclusion cleanup if the job-wide remote-byte reservation
+would exceed SIZE. The runner also applies rclone's per-invocation caps.
+.TP
+.BI --quarantine-days " N"
+Hold each replaced destination version and each excluded copy for N days,
+1 to 365, in a sibling
+folder: BUCKET/.erawan-quarantine/JOB on a bucket backend, or
+PARENT/.erawan-quarantine-JOB otherwise; then purge it at the end of a later
+pass. The default is off and deletes immediately: a changed file overwrites
+the old copy and an excluded copy is deleted. With this option set, both
+prune passes move excluded copies to RUN/excluded with rclone move, under
+the same prune ceilings and never with rclone's deletion caps. On a local or
+Docker source the
+attribute refresh first copies normally, holding content changes, and sends
+only the remaining metadata-only paths with
+.BR --ignore-times ,
+unheld. A bucket-root destination
+is refused. The restore preflight probes a server-side move into the folder.
+.TP
+.BI --transfers " N"
+Parallel transfers; default 4 for a local mount and 16 for R2 or S3.
+.TP
+.BI --checkers " N"
+Parallel checks; default 8 for a local mount and 32 for R2 or S3.
+.TP
+.BI --bwlimit " LIMIT"
+Rclone bandwidth limit or timetable. SSH rsync destinations accept one fixed
+bandwidth limit, not a timetable.
+.TP
+.BI --accept-ssh-host-key " SHA256:FINGERPRINT"
+After independent verification of the SSH peer's offered fingerprint, pin it
+in the new job's private known_hosts file. A changed key blocks later runs.
+.TP
+.B --rsync-inplace, --no-rsync-inplace
+SSH destinations only. Opt into direct destination writes, or explicitly restore
+temporary-file publication (the default). Interrupted in-place updates can leave
+incomplete files; verification remains required until recovery and a checksum
+comparison succeed. Existing multiply linked files and symlink destination paths
+are refused. Peer python3 is required for this guard. Use an exclusive destination
+and quiescent sources. The choice is saved per job.
+.TP
+.BI --ssh-compress " off|zstd|lz4"
+SSH destinations only. Select rsync transfer compression, with support required on
+both peers. Default off; an explicit off resets a saved choice. SSH stream
+compression is disabled. Omitted controls preserve saved choices. The plan command
+also accepts both SSH controls.
+.TP
+.BI --window " WINDOW"
+Copy and verify only inside WINDOW, written as [DAYS ]HH:MM-HH:MM on the
+24-hour clock, with parts joined by semicolons, for example 22:00-07:00 or
+"Mon-Fri 22:00-07:00; Sat-Sun 00:00-24:00". A window may cross midnight and
+belongs to the day it starts. Outside it no rclone copy or check starts and
+status shows waiting_for_window with the next opening in local time and UTC.
+Inside it each copy gets --max-duration for the time left; verification is
+stopped by the runner at the window's end. Stopping ends the running files,
+which restart from the beginning; finished files are never sent again.
+Pruning and journaling are not gated. The window is saved with the job;
+.B off
+removes it. In
+.BR "backup plan" ,
+the window, zone, end mode and bandwidth only preview a WINDOW line and the
+OVERSHOOT of a soft close: the largest remaining file divided by a fixed
+bandwidth limit, or unknown without one.
+.TP
+.BI --window-end " soft|hard"
+At the window's end, soft (the default) starts no new files and lets running
+files finish; hard stops them at once.
+.TP
+.BI --zone " IANA"
+Time zone the window is read in, such as Asia/Bangkok. The default is the
+host's zone when the window is first set, from TZ or the /etc/localtime link;
+it is saved, so a later change of the host's zone does not move the window.
+A host whose zone cannot be read is refused. The daily cap's day is read in
+the same zone.
+.TP
+.BI --daily-cap " SIZE"
+Copy at most SIZE per local calendar day in the job's zone, counting the
+bytes of confirmed copies in events.jsonl; quarantine's held copies and
+verification do not count.
+Copies get --max-transfer for the rest with --cutoff-mode cautious and run one
+file at a time (--transfers 1, the saved value is kept): measured on the local
+backend, cautious holds the cap only that way. Cloud backends are not measured.
+When the cap is used the job shows cap_reached and waits for the next local
+midnight, or the first window after it. Changing the cap takes effect
+immediately; an unchanged cap stays spent until local midnight. A file larger
+than the cap never
+transfers; plan names it. The sum counts completed files only, so bytes of a
+file cut off are not counted; with a metered link prefer --window-end soft. A
+window that crosses midnight draws on two days' caps. Under a cap a hard window
+end is enforced by the runner. An ssh:// destination refuses the cap.
+.B off
+removes it.
+.TP
+.BI --chunk-size " SIZE"
+S3-type destinations only (rclone type s3, including R2): the multipart part
+size, 5 MiB or more, passed to copies as --s3-chunk-size in bytes; rclone reads
+a bare number as KiB. Other destinations refuse it.
+.B off
+removes it; unset, rclone's 5 MiB applies.
+.TP
+.BI --upload-concurrency " N"
+S3-type destinations only: parts of one file uploaded at once, 1 or more,
+passed to copies as --s3-upload-concurrency. The extra memory is transfers x
+chunk x concurrency, one transfer under a daily cap. Above 1 GiB is a warning;
+above a quarter of MemAvailable the run refuses unless --accept-memory. If
+MemAvailable cannot be read, nothing is refused.
+.B off
+removes it; unset, rclone's 4 applies.
+.TP
+.B --accept-memory
+Run although the multipart memory is above a quarter of MemAvailable. This run
+only; not saved.
+.TP
+.B --verify, --no-verify
+Run or skip the final verification. Verification is on by default.
+.TP
+.B --accept-fidelity-loss
+Allow this invocation to continue after the destination restore preflight reports
+lost or unverified attributes. The default is to pause before copy or prune.
+Probe execution, cleanup, and changing-selection errors cannot be overridden.
+.TP
+.BI --verify-mode " auto|size|hash|content"
+Choose the comparison level. Auto reads both copies for local and generic
+remote destinations, and uses sizes plus available hashes for S3/R2. Size
+checks lengths only; hash may fall back to size when hashes are unavailable
+and is rejected for FTP. Content reads both byte streams and may incur
+download charges.
+.TP
+.B --delete-source-after-verify
+Off by default. Available only for local sources. Force a full content check,
+then journal and remove unchanged source files. Other hard links outside the
+source tree remain.
+.SH REMAINING OPTIONS
+.TP
+.BI --limit " N"
+Show only the N largest remaining files. The summary still totals all
+eligible remaining files.
+.TP
+.B --paths-only
+Print one relative path per line, without size, stage, header, or summary.
+.TP
+.B --checksums
+Append local SHA-256 as TSV field 4. This reads each displayed file in full;
+combine it with --limit when the queue is large. Symlink checksums cover the
+link target text. Cannot be combined with --paths-only.
+.SH CLOUDFLARE OPTIONS
+.TP
+.BI --bucket " NAME"
+Existing private R2 bucket. The token must have Object Read & Write access
+to this bucket.
+.TP
+.BI --remote " NAME"
+Rclone remote name; default r2. Replacing an existing section requires an
+interactive confirmation.
+.TP
+.BI --account-id " ID"
+32-character Cloudflare account ID; prompted if omitted.
+.TP
+.BI --jurisdiction " default|eu|us|fedramp"
+Select the matching R2 S3 endpoint for the bucket; default default.
+.TP
+.BI --config-file " FILE"
+Rclone configuration file. Defaults to RCLONE_CONFIG if set, otherwise
+~/.config/rclone/rclone.conf.
+.TP
+.BI --service " NAME"
+After a successful bucket check, reload systemd user units and restart the
+named user service. No service is restarted by default.
+.SH EXCLUSION FILE
+One rule per line. Blank lines and lines beginning with # are inactive.
+Exact paths are relative to the source and use forward slashes; spaces are
+literal. A trailing slash, or an exact existing directory path, selects a
+directory and its descendants. Paths must not be absolute or contain a dot
+or dot-dot component.
+.PP
+Prefix a rule with
+.B glob:
+for slash-aware wildcards. * and ? match within one path component. ** must
+be a whole component and can cross directory boundaries. For example:
+.PP
+.nf
+cache/
+glob:**/node_modules/
+glob:**/*.part
+#videos/review-me.mp4
+.fi
+.PP
+The runner checks edits every three seconds. An edit matching an active
+batch file interrupts that batch. Previously copied excluded objects are
+deleted from the destination and logged. Source files are never deleted.
+.SH VERIFICATION
+After a quiet edit period, the runner runs a final copy, deletes excluded
+catalog objects, then verifies eligible files by default. Local destinations
+use rclone check --download --one-way, reading and comparing both copies.
+Cloud destinations compare sizes and available hashes unless --verify-mode
+content requests a full content read. --verify-mode size checks lengths only;
+--no-verify skips the check. Watch and status
+show a checked-file progress bar, plus a content-read bar during full reads.
+.PP
+--delete-source-after-verify is off by default and requires verification. It
+forces a full content read, records verified source file identities in
+source-deletion.json in the job state, then removes unchanged files in the
+source tree. Interrupted deletion resumes from that journal. Hard links outside
+the source tree remain and continue to occupy disk space. A cloud content read
+may incur download charges.
+.SH EXAMPLES
+.PP
+.nf
+erawan wizard
+
+BUCKET=example-backup
+erawan r2 create-bucket "$BUCKET"
+erawan r2 configure --bucket "$BUCKET"
+
+erawan backup run --job photos --source /data/photos \\
+  --dest "r2:$BUCKET/photos-2026" \\
+  --exclude-file ~/photos.exclude
+
+AWS_PROFILE=your-aws-profile
+AWS_REGION=us-east-2
+AWS_BUCKET=your-bucket-name
+rclone config create aws-s3 s3 provider AWS env_auth true \\
+  profile "$AWS_PROFILE" region "$AWS_REGION" \\
+  location_constraint "$AWS_REGION" no_check_bucket true
+erawan backup run --job aws-photos --source /data/photos \\
+  --dest "aws-s3:$AWS_BUCKET/photos-2026" \\
+  --exclude-file ~/photos-aws.exclude
+
+erawan backup run --job photos-card --source /data/photos \\
+  --dest /run/media/user/CARD/photos
+
+erawan backup run /data/photos /run/media/user/CARD/photos
+
+erawan backup plan --source /data/photos \\
+  --dest sftp-home:/srv/backups/photos
+erawan backup run --source /data/photos \\
+  --dest sftp-home:/srv/backups/photos --verify-mode content
+
+erawan settings size-scan sftp-home on
+
+erawan backup watch
+
+erawan backup remaining --limit 25 --checksums
+
+erawan directories compare /data/photos /mnt/old-photos
+erawan directories consolidate --keep /data/photos \\
+  --from /mnt/old-photos --apply
+erawan directories report --journal /path/printed/by/apply/journal.json
+erawan directories report --journal /path/printed/by/apply/journal.json \\
+  --format json
+.fi
+.SH FILES
+.TP
+.I STATE/job.json
+Immutable job binding.
+.TP
+.I STATE/all.nul, STATE/cursor.txt
+Active revision's catalog and processed cursor.
+.TP
+.I STATE/catalog-revisions/, STATE/catalog-metadata.json
+Archived prior catalogs and scan metadata for change review.
+.TP
+.I STATE/catalog-proposal.json, STATE/catalog-adoption.json
+Saved review proposal and interrupted-adoption recovery journal; absent after
+successful adoption.
+.TP
+.I STATE/source-inventory.json
+Saved metadata inventory for a remote source; may contain private paths.
+.TP
+.I STATE/status.json, STATE/rclone.log, STATE/runner.log
+Progress, transfer log, and runner log; these may contain private file names.
+.TP
+.I STATE/include.nul, STATE/exclude.nul
+Final eligible and excluded NUL-delimited manifests.
+.SH LIMITATIONS
+Each revision has a fixed catalog. Source files added later are omitted until
+an explicit rescan is reviewed and adopted. Change classification uses size and
+modification time, plus local symlink target content; it does not hash every
+file. Use a stable source or filesystem snapshot for a consistent backup.
+Missing paths in a new revision do not delete remote copies. Remote deletion
+applies only to selected exclusion or size/age rules; this is not a general
+mirror of source deletions.
+.SH SEE ALSO
+.BR rclone (1)
+.PP
+Project documentation: README.md, docs/quick-start.md, docs/user-guide.md, and
+docs/technical-spec.md. Cloudflare R2 setup:
+https://developers.cloudflare.com/r2/get-started/ . AWS S3 setup:
+https://rclone.org/s3/ .

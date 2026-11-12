@@ -1,0 +1,2 @@
+{"case": "versioned", "stdout": "\"Enabled\"\n", "source": "s3-live-results.txt line 198, verbatim: rclone backend versioning --s3-no-check-bucket s3live:BUCKET exit=0; stdout='\"Enabled\"\\n' (AWS S3 us-east-2, 2026-10-17T23:42Z)"}
+{"case": "unversioned", "stdout": "\"Unversioned\"\n", "source": "s3-live-results.txt line 108 recorded only the finding 'ok: bucket versioning \"unversioned\"', which the old code produced as stdout.strip().lower(); the raw stdout is the same JSON string before lowercasing, in rclone's capitalisation"}

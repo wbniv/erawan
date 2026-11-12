@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.state/
+*.exclude
+rclone.conf
+.setup-logs/
+
+.pytest_cache/
+.ruff_cache/
+.history/
