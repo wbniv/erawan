@@ -1085,6 +1085,7 @@ elif rest[0] == 'lsf':
         # Exact names and direct links, not "configure the consent screen" (Will, 2026-11-12).
         for step in ('project named "erawan-backup"',
                      'https://console.cloud.google.com/projectcreate',
+                     'billing account, organization or parent resource',
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
                      'App name "Erawan backup"', 'audience "External"',
                      'https://www.googleapis.com/auth/drive.readonly',

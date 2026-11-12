@@ -39,6 +39,8 @@ def steps(scope=SCOPE, shared_allowed=True):
         f'about 5 minutes. Full guide: {GUIDE}',
         '  1. Create a project named "erawan-backup":',
         f'       {CONSOLE}/projectcreate',
+        '     If the form shows a billing account, organization or parent resource,',
+        '     leave them as offered and click "Create".',
         '  2. With that project selected, enable the Google Drive API:',
         f'       {CONSOLE}/apis/library/drive.googleapis.com',
         '  3. Set up the consent screen: click "Get started" at',
