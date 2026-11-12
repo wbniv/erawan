@@ -117,11 +117,15 @@ The command asks rclone for the `drive.readonly` scope and nothing else, then li
 
 The remote signs in with your own Google API client. rclone's shared client, the one used when no client ID is set, is being retired: Google will start charging for its requests later in 2026, so rclone will disable it, and it is already heavily rate-limited (see [rclone's announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). Without `--client-id`, on a terminal, the command first looks for another Drive remote in the rclone configuration that has a `client_id` and `client_secret` and offers to reuse it (`Reuse the Google API client from remote mine? [yes]`); one client can serve all of your remotes. Otherwise it prints the steps from [rclone's guide to making your own client ID](https://rclone.org/drive/#making-your-own-client-id) and prompts for the client ID, then the client secret with hidden input:
 
-1. In the Google Cloud console, create a project (any Google account works).
-2. Enable the Google Drive API for that project.
-3. Configure the OAuth consent screen with audience External, then publish the app (**In production**). rclone's guide warns that while an app stays in **Testing**, its grants expire after a week, so the remote would need a new sign-in every 7 days.
-4. Create an OAuth client ID of application type **Desktop app**.
-5. Copy its client ID and client secret into the prompts.
+1. Create a project named `erawan-backup` on the [new project page](https://console.cloud.google.com/projectcreate). Any Google account works.
+2. With that project selected, enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
+3. Set up the consent screen: click **Get started** on the [Auth Platform overview](https://console.cloud.google.com/auth/overview). Use app name `Erawan backup`, your own address as support email, audience **External**, and your own address as contact. Agree to the policy and click **Create**.
+4. On the [Data Access page](https://console.cloud.google.com/auth/scopes), click **Add or remove scopes**, paste the scope the command prints (for a backup source, the `drive.readonly` scope) into **Manually add scopes**, then **Add to table**, **Update** and **Save**.
+5. On the [Audience page](https://console.cloud.google.com/auth/audience), click **Publish app** and confirm, so the status reads **In production**. rclone's guide warns that while an app stays in **Testing**, its grants expire after a week, so the remote would need a new sign-in every 7 days. If the button is greyed out, fill in the home page and privacy policy links under **Branding** first.
+6. On the [Clients page](https://console.cloud.google.com/auth/clients), click **Create client**, choose application type **Desktop app** and name it `Erawan desktop`.
+7. Copy the Client ID and Client secret it shows into the prompts.
+
+During sign-in Google warns that it has not verified the app. That is expected for a personal client: choose **Advanced**, then **Go to Erawan backup (unsafe)**. Ctrl‑C at any prompt cancels without changing the rclone configuration.
 
 Without a terminal and without `--client-id`, the command stops with an error that names `--client-id` and `--shared-client`.
 

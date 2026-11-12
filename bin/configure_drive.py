@@ -29,17 +29,43 @@ WHY_OWN_CLIENT = (
     'stops working during 2026 (Google starts charging for it) and is already',
     'heavily rate-limited.',
 )
-STEPS = (
-    f'Create one by following {GUIDE}',
-    '  1. In the Google Cloud console, create a project (any Google account works).',
-    '  2. Enable the Google Drive API for that project.',
-    '  3. Configure the OAuth consent screen with audience External, then publish',
-    '     the app ("In production"): while it stays in "Testing", every sign-in',
-    '     expires after 7 days.',
-    '  4. Create an OAuth client ID of application type "Desktop app".',
-    '  5. Copy its client ID and client secret into the prompts below.',
-    'Or press Ctrl-C and run again with --shared-client to use rclone\'s shared client.',
-)
+CONSOLE = 'https://console.cloud.google.com'
+
+
+def steps(scope=SCOPE, shared_allowed=True):
+    """What to click and what to name things, as lines for the terminal."""
+    lines = [
+        'Create one in the Google Cloud console; any Google account works, and it takes',
+        f'about 5 minutes. Full guide: {GUIDE}',
+        '  1. Create a project named "erawan-backup":',
+        f'       {CONSOLE}/projectcreate',
+        '  2. With that project selected, enable the Google Drive API:',
+        f'       {CONSOLE}/apis/library/drive.googleapis.com',
+        '  3. Set up the consent screen: click "Get started" at',
+        f'       {CONSOLE}/auth/overview',
+        '     App name "Erawan backup"; support email: your own; audience "External";',
+        '     contact email: your own. Agree to the policy and click "Create".',
+        '  4. Under Data Access, click "Add or remove scopes", paste this into',
+        '     "Manually add scopes", then "Add to table", "Update" and "Save":',
+        f'       https://www.googleapis.com/auth/{scope}',
+        f'       {CONSOLE}/auth/scopes',
+        '  5. Under Audience, click "Publish app" and confirm, so the status reads',
+        '     "In production". While it stays in "Testing", every sign-in expires',
+        '     after 7 days.',
+        f'       {CONSOLE}/auth/audience',
+        '     If the button is greyed out, fill in the home page and privacy policy',
+        '     links under Branding first.',
+        '  6. Create the client: "Create client", application type "Desktop app",',
+        '     name "Erawan desktop":',
+        f'       {CONSOLE}/auth/clients',
+        '  7. Copy the Client ID and Client secret it shows into the prompts below.',
+        'During sign-in Google warns that it has not verified this app. That is expected',
+        'for a personal client: choose "Advanced", then "Go to Erawan backup (unsafe)".',
+    ]
+    if shared_allowed:
+        lines.append('Or press Ctrl-C and run again with --shared-client to use rclone\'s '
+                     'shared client.')
+    return lines
 
 
 def authorize_command(client_id, scope=SCOPE):
@@ -152,7 +178,7 @@ def read_secret():
     return secret
 
 
-def ask_client(config, exclude):
+def ask_client(config, exclude, scope=SCOPE, shared_allowed=True):
     """(client ID, client secret) from another remote or the terminal; never printed."""
     for line in WHY_OWN_CLIENT:
         print(line)
@@ -160,7 +186,7 @@ def ask_client(config, exclude):
     if found and agreed(f'Reuse the Google API client from remote {found[0]}?'):
         print(f'  ✓ Using the Google API client of {found[0]}.')
         return found[1], found[2]
-    for line in STEPS:
+    for line in steps(scope, shared_allowed):
         print(line)
     client_id = input('Google API client ID: ').strip()
     if not client_id or any(char.isspace() for char in client_id):
@@ -169,6 +195,15 @@ def ask_client(config, exclude):
 
 
 def main():
+    try:
+        return configure()
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl-C or Ctrl-D at a prompt: the real configuration is only written at the end.
+        print('\nCancelled; your rclone configuration was not changed.', file=sys.stderr)
+        return 130
+
+
+def configure():
     parser = argparse.ArgumentParser(prog='erawan drive configure', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--name', default='gdrive',
@@ -247,7 +282,7 @@ def main():
               '2026.', file=sys.stderr)
         return 2
     else:
-        client_id, secret = ask_client(existing, args.name)
+        client_id, secret = ask_client(existing, args.name, scope, not args.reconnect)
     if client_id:
         section['client_id'] = client_id
         section['client_secret'] = secret

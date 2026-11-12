@@ -105,7 +105,12 @@ def main():
         return 2
     script = Path(__file__).resolve().with_name(filename)
     sys.argv = [str(script), *initial_args, *rest]
-    runpy.run_path(str(script), run_name='__main__')
+    try:
+        runpy.run_path(str(script), run_name='__main__')
+    except KeyboardInterrupt:
+        # Ctrl-C is a normal way to leave any command; never show a traceback for it.
+        print('\nCancelled.', file=sys.stderr)
+        return 130
     return 0
 
 

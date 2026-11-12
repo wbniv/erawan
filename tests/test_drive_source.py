@@ -1059,6 +1059,21 @@ elif rest[0] == 'lsf':
         self.assertEqual(caught.exception.code, 2)
         self.assertFalse(self.log.exists())
 
+    def test_ctrl_c_at_a_prompt_exits_cleanly_and_changes_nothing(self):
+        for interrupt in (KeyboardInterrupt, EOFError):
+            with self.subTest(interrupt=interrupt.__name__):
+                code, out, err = self.run_command('--name', 'gdrive', terminal=True,
+                                                  typed=[interrupt()])
+                self.assertEqual(code, 130)
+                self.assertIn('Cancelled; your rclone configuration was not changed.', err)
+                self.assertNotIn('Traceback', err)
+                self.assertFalse(self.config.exists() and '[gdrive]' in self.config.read_text())
+
+    def test_reconnect_steps_name_its_scope_and_do_not_offer_the_shared_client(self):
+        lines = '\n'.join(configure_drive.steps('drive', shared_allowed=False))
+        self.assertIn('https://www.googleapis.com/auth/drive\n', lines)
+        self.assertNotIn('--shared-client', lines)
+
     def test_on_a_terminal_it_explains_the_steps_and_prompts_for_the_client(self):
         code, out, err = self.run_command('--name', 'gdrive', terminal=True,
                                           typed=['typed-client.apps.googleusercontent.com'],
@@ -1067,9 +1082,17 @@ elif rest[0] == 'lsf':
         self.assertIn("rclone's shared client", out)
         self.assertIn('stops working during 2026', out)
         self.assertIn('https://rclone.org/drive/#making-your-own-client-id', out)
-        for step in ('create a project', 'Enable the Google Drive API',
-                     'OAuth consent screen', '"In production"', 'expires after 7 days',
-                     '"Desktop app"', 'client ID and client secret', '--shared-client'):
+        # Exact names and direct links, not "configure the consent screen" (Will, 2026-11-12).
+        for step in ('project named "erawan-backup"',
+                     'https://console.cloud.google.com/projectcreate',
+                     'https://console.cloud.google.com/apis/library/drive.googleapis.com',
+                     'App name "Erawan backup"', 'audience "External"',
+                     'https://www.googleapis.com/auth/drive.readonly',
+                     '"Publish app"', '"In production"', 'expires\n     after 7 days',
+                     '"Desktop app"', 'name "Erawan desktop"',
+                     'https://console.cloud.google.com/auth/clients',
+                     'Client ID and Client secret', 'has not verified this app',
+                     '--shared-client'):
             self.assertIn(step, out)
         self.assertNotIn('Reuse the Google API client', out)
         saved = self.config.read_text()

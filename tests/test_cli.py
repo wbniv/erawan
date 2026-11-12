@@ -43,3 +43,21 @@ class CommandLayoutTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class InterruptTests(unittest.TestCase):
+    def test_ctrl_c_in_any_command_exits_130_without_a_traceback(self):
+        program = (
+            'import runpy, sys\n'
+            'real = runpy.run_path\n'
+            'def interrupted(path, **kwargs):\n'
+            '    raise KeyboardInterrupt\n'
+            f'sys.argv = [{str(CLI)!r}, "backup", "status"]\n'
+            'namespace = real(sys.argv[0])\n'
+            'runpy.run_path = interrupted\n'
+            'sys.exit(namespace["main"]())\n')
+        result = subprocess.run(['python3', '-c', program], capture_output=True,
+                                text=True, check=False)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertIn('Cancelled.', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)

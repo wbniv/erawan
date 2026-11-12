@@ -111,14 +111,14 @@
 <span class="n">Google Drive needs your own Google API client. rclone's shared client</span>
 <span class="n">stops working during 2026 (Google starts charging for it) and is already</span>
 <span class="n">heavily rate-limited.</span>
-<span class="n">Create one by following <span class="c">https://rclone.org/drive/#making-your-own-client-id</span></span>
-<span class="n">  1. In the Google Cloud console, create a project (any Google account works).</span>
-<span class="n">  2. Enable the Google Drive API for that project.</span>
-<span class="n">  3. Configure the OAuth consent screen with audience External, then publish</span>
-<span class="n">     the app ("In production"): while it stays in "Testing", every sign-in</span>
-<span class="n">     expires after 7 days.</span>
-<span class="n">  4. Create an OAuth client ID of application type "Desktop app".</span>
-<span class="n">  5. Copy its client ID and client secret into the prompts below.</span>
+<span class="n">Create one in the Google Cloud console; any Google account works …</span>
+<span class="n">  1. Create a project named "erawan-backup":</span>
+<span class="n">       <span class="c">https://console.cloud.google.com/projectcreate</span></span>
+<span class="n">  2. With that project selected, enable the Google Drive API: <span class="d">(link)</span></span>
+<span class="n">  3. Consent screen: App name "Erawan backup"; audience "External" …</span>
+<span class="d">  … steps 4 and 5: add the drive.readonly scope, "Publish app" …</span>
+<span class="n">  6. Create the client: "Desktop app", name "Erawan desktop": <span class="d">(link)</span></span>
+<span class="n">  7. Copy the Client ID and Client secret it shows into the prompts below.</span>
 <span class="n">Or press Ctrl-C and run again with --shared-client to use rclone's shared client.</span>
 <span class="n">Google API client ID: 1234-abcd.apps.googleusercontent.com</span>
 <span class="n">Paste the Google API client secret (hidden):</span>
