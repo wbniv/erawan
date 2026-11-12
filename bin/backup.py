@@ -2080,6 +2080,9 @@ def main():
             log(state, 'Filesystem fidelity loss or uncertainty accepted for this run')
         else:
             log(state, 'Filesystem fidelity preflight passed')
+        for finding in fidelity['restore'].values():
+            if finding.startswith('not applicable'):
+                log(state, 'Fidelity note: ' + finding.split(': ', 1)[1])
         status(state, fidelity_report=str(state / 'fidelity-report.json'),
                fidelity_accepted=fidelity['accepted'])
         total = len(catalog)
@@ -2203,6 +2206,8 @@ def main():
                 # Wait for a short pause in edits before reconciling all files.
                 raw = excludes.read_bytes()
                 quiet_started = time.time()
+                log(state, f'Waiting {QUIET_POLLS * POLL_SECONDS:g} s for exclusion-file edits '
+                           'to settle before the final copy')
                 status(state, phase='waiting_for_exclusion_edits', catalog_index=total,
                        catalog_total=total, applied_exclusion_version=version(raw),
                        quiet_started_epoch=quiet_started,

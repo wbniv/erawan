@@ -1564,7 +1564,7 @@ def review(values):
     if values['provider'] == 'ssh':
         print('# SSH rsync uses the verified host-key pin and final checksum comparison.')
     else:
-        print('# Backup starts with a destination restore probe; --accept-fidelity-loss overrides a reported gap for one run.')
+        print('# Backup starts with a destination restore probe. If it reports a gap the run pauses;\n# review the report, then rerun with --accept-fidelity-loss to accept it for one run.')
     print('# Run command' if ready else '# DRAFT — verification failed')
     print(run_command_text if ready else '# ' + run_command_text.replace('\n', '\n# '))
     return 'done' if ready else 'blocked'

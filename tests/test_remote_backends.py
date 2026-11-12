@@ -77,13 +77,17 @@ class RemoteBackendTests(unittest.TestCase):
              patch.object(backup, 'QUIET_POLLS', 1), patch.object(backup.time, 'sleep',
                                                                   side_effect=fast_sleep), \
              redirect_stderr(io.StringIO()):
-            self.assertEqual(backup.main(), 3)
-            self.assertIn('source_attributes', json.loads(
-                (state / 'fidelity-report.json').read_text())['blockers'])
-            with patch.object(sys, 'argv', argv + ['--accept-fidelity-loss']):
-                first = backup.main()
-                self.assertEqual(first, 0, (state / 'rclone.log').read_text())
-                self.assertEqual(backup.main(), 0)
+            # A remote source's missing attributes are inherent to its type: the
+            # run reports them and proceeds without --accept-fidelity-loss.
+            first = backup.main()
+            self.assertEqual(first, 0, (state / 'rclone.log').read_text())
+            report = json.loads((state / 'fidelity-report.json').read_text())
+            self.assertEqual(report['blockers'], {})
+            self.assertTrue(report['restore']['source_attributes'].startswith('not applicable'))
+            runner_log = (state / 'runner.log').read_text()
+            self.assertIn('Fidelity note: a remote source lists no mode', runner_log)
+            self.assertIn('for exclusion-file edits to settle before the final copy', runner_log)
+            self.assertEqual(backup.main(), 0)
         self.assertEqual((self.dest / 'backup/étude 100%.txt').read_text(), 'copy me')
         self.assertFalse((self.dest / 'backup/skip.txt').exists())
         self.assertEqual(json.loads((state / 'status.json').read_text())['phase'], 'complete')

@@ -453,6 +453,11 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 
     **PASS** (2026‑11‑12).
 
+### Changed after verification (2026‑11‑12)
+
+- **A remote source no longer pauses for its own missing attributes.** Steps 7 to 9 above needed `--accept-fidelity-loss` because every remote source reported `source_attributes: unverified` and paused. Will ran the wizard's printed command, hit that pause, and asked whether defaults should follow the source type. They now do: the gap is inherent to a remote listing, so it is recorded as `not applicable`, logged as a `Fidelity note`, and the run proceeds. Destination probe findings still pause. Covered by `tests/test_remote_backends.py`; not yet rerun against the real Drive.
+- **The two-minute wait before the final copy is now logged.** It is the existing settle period for exclusion-file edits (40 polls of 3 s), not Drive throttling; the log said nothing during it.
+
 ### Bugs found by running against a real Drive, all fixed with tests
 
 | Bug | Fix |

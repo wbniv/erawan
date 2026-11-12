@@ -19,7 +19,7 @@ def inventory(source, selected, *, excluded=None):
     """Inspect attributes on selected local paths and their parent directories."""
     if isinstance(source, RemoteSource) and not isinstance(source, DockerSource):
         return {'source_kind': 'remote', 'selected_files': len(selected),
-                'unverified': ['Source attributes are unavailable from the saved rclone inventory.']}
+                'unverified': []}
     root = Path(source.rclone_path) if isinstance(source, DockerSource) else source
     if isinstance(source, DockerSource):
         selected = [name[:-len('.rclonelink')]
@@ -245,11 +245,17 @@ def roundtrip(destination, source_inventory, *, destination_guard=None):
     return outcomes
 
 
+REMOTE_SOURCE_NOTE = ('not applicable: a remote source lists no mode, owner, extended '
+                      'attributes or links; content and modification time are backed up')
+
+
 def report(source, selected, destination, *, excluded=None, destination_guard=None):
     observed = inventory(source, selected, excluded=excluded)
     outcomes = roundtrip(destination, observed, destination_guard=destination_guard)
     if observed['source_kind'] == 'remote':
-        outcomes['source_attributes'] = 'unverified: remote inventory has no attribute data'
+        # Inherent to the source type, so it is reported but does not pause the run:
+        # no flag could make a remote listing carry attributes (Will, 2026-11-12).
+        outcomes['source_attributes'] = REMOTE_SOURCE_NOTE
     counts = observed.get('counts', {})
     if counts.get('acls'):
         outcomes['acls'] = 'unverified: ACL round-trip is not supported by this probe'

@@ -40,7 +40,8 @@ Use ↑/↓ or j/k to choose; Enter confirms. q quits.
   Print command? (Enter/:retry) [yes]:
 # Read-only action preview
 erawan backup plan --source '/data/My Photos' --dest aws-s3:example-backup/photos-2026 --exclude-file /home/user/photos.exclude
-# Backup starts with a destination restore probe; --accept-fidelity-loss overrides a reported gap for one run.
+# Backup starts with a destination restore probe. If it reports a gap the run pauses;
+# review the report, then rerun with --accept-fidelity-loss to accept it for one run.
 # Run command
 erawan backup run --job photos \
   --source '/data/My Photos' \
@@ -74,7 +75,7 @@ The source is not snapshotted. A file may change after the review or while it is
 
 Each `backup run` scans the selected local source paths and their parent directories, then copies a tiny representative fixture to a uniquely named directory inside the actual destination and restores it to a temporary local directory. The rclone route uses `--links --metadata`; the SSH route uses `rsync -aHAXsS`. Both remove the probe directory afterward. The report at `JOB_STATE/fidelity-report.json` records observed modes, ownership, symlinks, hard-link groups, sparse files, empty directories, ACLs, and extended attributes where the source exposes them. It labels restore outcomes **preserved**, **lost**, or **unverified**. Use `erawan backup fidelity --job photos` or `erawan backup fidelity --state-dir DIR` to read the last report.
 
-If any selected attribute is lost or unverified, the runner stops in `fidelity_paused` before its copy and destination-prune phases. Review the report and rerun with `--accept-fidelity-loss` only when those differences are acceptable. The override applies to one invocation and is not saved as a job preference. On the rclone route, hard-link relationships and empty directories are usually lost by its file-oriented copy. Symlink targets can round-trip with `--links`; link ownership and times remain unverified. ACLs, non-user extended attributes, and attributes of a configured remote source remain unverified by this preflight. Unsupported special files still stop catalog creation.
+If any selected attribute is lost or unverified, the runner stops in `fidelity_paused` before its copy and destination-prune phases. A remote source (an rclone remote such as Google Drive) is the exception for its own attributes: its listing carries no mode, owner, extended attributes or links, which no option can change, so the run logs a `Fidelity note` and proceeds instead of pausing. Gaps found by the destination probe still pause it. Review the report and rerun with `--accept-fidelity-loss` only when those differences are acceptable. The override applies to one invocation and is not saved as a job preference. On the rclone route, hard-link relationships and empty directories are usually lost by its file-oriented copy. Symlink targets can round-trip with `--links`; link ownership and times remain unverified. ACLs, non-user extended attributes, and attributes of a configured remote source remain unverified by this preflight. Unsupported special files still stop catalog creation.
 
 Probe execution or cleanup failures and exclusion edits during the preflight also pause the run; the loss override does not bypass those errors. Resolve the cause and rerun so the backup does not proceed with an incomplete probe or leave an unexplained temporary directory.
 

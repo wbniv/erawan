@@ -257,6 +257,8 @@ the selected destination and saves fidelity-report.json. The runner requests
 supported metadata with rclone --metadata. Lost or unverified attributes pause
 the run; --accept-fidelity-loss overrides attribute findings for one invocation.
 Probe and cleanup errors remain hard pauses.
+A remote source's own missing attributes are inherent to its type; they are
+logged as a fidelity note and do not pause the run.
 For local and running-Docker sources, per-file attribute signatures make a
 later mode, owner, xattr, link-target, size, or timestamp change force an
 exact-path reupload with --ignore-times. A saved job without signatures refreshes
