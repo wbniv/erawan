@@ -173,7 +173,12 @@ Build and review locally first. For public launch, review the intended public tr
 - [x] ~~Publish a rendered Quick Start at a stable URL; link the current A4 PDF.~~
 - [ ] Publish the user guide (849 lines; the page's guide buttons point at the Quick Start sections for now).
 - [ ] Build a social preview from the wordmark and product UI; caption examples accurately.
-- [ ] Check at 390, 768, and 1440 px; verify keyboard navigation, focus return, contrast, zoom, reduced motion, image loading, anchors, and downloads. Done so far (headless browser, local build): no horizontal scroll at all three widths, no console errors, no broken images. Keyboard, contrast, zoom and reduced-motion checks remain.
+- [x] ~~Check at 390, 768, and 1440 px; verify keyboard navigation, focus return, contrast, zoom, reduced motion, image loading, anchors, and downloads.~~ Checked 12 November 2026 on the live page with a headless browser:
+    - Keyboard: 21 tab stops in a logical order, no traps, every Erawan link shows a 3 px outline on focus, and **Workflows** lands on `#workflows` 80 px from the top. Focus return does not apply yet because screenshot enlargement is not built.
+    - Contrast (WCAG AA, 121 text runs on desktop, 123 on phone): every run passes except the ✓ glyph, which the checker could not score against the pill's gradient. Computed by hand it is 8.0:1 on both gradient ends (`#0a0908` on `#2fb4c9` and `#43b88c`). Other pills: Planned 12.7:1, ? Check 6.1:1 to 6.7:1.
+    - Zoom and reflow: no horizontal scroll at 720 px (200%) or 320 px (400%).
+    - Reduced motion: the Erawan page has no animation of its own. The shared indri.studio header still runs its logo-square `box-cycle` animation with the setting on; that belongs to the site chrome, not this page.
+    - Images, anchors, downloads: all return 200 (A4 PDF, excerpt SVGs, Quick Start images); `#workflows`, `#backup`, `#consolidate` and `#duplicates` all resolve.
 - [ ] Inspect a fresh deployment under its real path; no broken asset URLs or private-only primary actions.
 
 ### Conditional — public release and promotion
