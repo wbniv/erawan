@@ -90,6 +90,8 @@ Configure an SFTP, SMB, WebDAV, FTP, or other backend with `rclone config`, then
 
 To back up from a remote, choose **Existing rclone remote directory** for the source or pass `--source sftp-home:/srv/photos`. The runner inventories the source through rclone, stores the catalog for resume, and binds the job to the remote's nonsecret endpoint identity. It does not stage the whole source locally. Remote-source deletion is disabled. Full-content verification reads both endpoints and can take time or incur download charges. FTP supplies no backend checksums, so use `--verify-mode content` to check content; `--verify-mode hash` is rejected.
 
+A Google Drive source needs extra care; see [Google Drive as a source](#google-drive-as-a-source).
+
 For a first SFTP job, configure the endpoint with `rclone config`, then list the exact source path before running a read-only plan:
 
 ```sh
@@ -101,6 +103,34 @@ erawan backup run --source sftp-home:/srv/photos \
 ```
 
 The source and destination must be separate trees. For a local source, use its local path instead of the remote `--source`. The plan is read-only; the run creates a saved source inventory and resumes from it with the same job binding. If the rclone remote is reconfigured to another endpoint during a run, the runner stops the active copy, records an incomplete status, and exits; restore the original endpoint before resuming, or create a new job for the new one. Changing credentials for the same endpoint does not change that identity. A full-content readback of a large remote source can consume bandwidth and, for a billed service, incur charges. No cost estimate is currently calculated. Disposable SFTP, SMB, WebDAV, and FTP servers have passed content-readback fixtures. SMB was exercised as both source and destination; an interrupted SFTP transfer resumed and completed verification.
+
+### Google Drive as a source
+
+Drive works through rclone like any other remote, and Erawan never writes to it. Create a read-only remote once:
+
+```sh
+erawan drive configure --name gdrive
+```
+
+The command asks rclone for the `drive.readonly` scope and nothing else, then lists the remote root to prove the token works. It signs in against a scratch configuration, so a failed or cancelled sign-in leaves `~/.config/rclone/rclone.conf` untouched; on success the new remote is added to it with mode `0600`. It refuses a name that already exists. Options: `--shared-drive ID` for a shared drive, `--root-folder-id ID` to limit the remote to one folder, `--client-id ID` for your own Google API client (the client secret is then prompted for with hidden input), `--no-browser` to print the `rclone authorize "drive" --drive-scope drive.readonly` command for another machine and read the token it prints with hidden input, and `--config-file PATH`. The client secret and token are passed to rclone on its command line, so other local users can see them for as long as rclone runs. In the wizard, choose **Google Drive…** in the source step; with no Drive remote it asks the same questions and runs this command. A remote authorized with a writable scope (`drive`) is accepted after a warning, with a default answer of **no**.
+
+```sh
+erawan backup plan gdrive:Photos/2026 r2:example-backup/photos-2026
+erawan backup run gdrive:Photos/2026 r2:example-backup/photos-2026
+```
+
+What differs from other remote sources:
+
+- **The job is bound to the folder.** The saved job records the folder's Google ID (`source_drive_folder_id`) and the remote's `root_folder_id` and `team_drive` settings. A resume that finds a different ID, from another account, another shared drive or a moved path, stops with `Source Drive folder changed` and prints both IDs. A saved Drive job without this field is refused as a different job.
+- **Google documents and repeated names are not copied.** Docs, Sheets and Slides list without a size or checksum. One Drive folder can hold several files with the same name. `plan` shows both as `SKIP_SOURCE` rows (`google document, not copied`, `duplicate name in folder (N files)`); every copy of a repeated name is omitted, because choosing one would be a guess. Rename the duplicates in Drive to include them. The omitted paths are saved in `source-omitted.json`, never enter the catalog, and `status` keeps a `Skipped at source` line after the run.
+- **`--drive-docs export`** copies Google documents as `docx`, `xlsx` and `pptx` files. They stay out of byte totals, are not verified against Drive because an export is regenerated on every download, and are checked only for presence and a size above zero at the destination. `run` and `status` report them on an `Exported docs` line (`copied · present at destination · unverified`), never in the verified count. The choice is fixed for the job; a rerun without the flag keeps it.
+- **Shortcuts are not followed and trashed files are not listed.** Every inventory, copy and check adds `--drive-skip-shortcuts`, so a shortcut's target outside the folder never enters the backup and a file reachable by two shortcuts is not copied twice. The plan says so in one line; skipped shortcuts are not counted.
+- **Verification downloads again.** `--verify-mode auto` selects `content` for a remote source, which reads each file from Drive a second time. `plan` prints the extra download in bytes and names `--verify-mode hash`, which compares the checksums Drive already holds.
+- **The browser** shows `no size` for a Google document and counts it as 0 B in a size scan.
+
+Not covered: Drive as a destination, "Shared with me", following shortcuts, resolving duplicate names, and Drive download quota errors (they surface as rclone errors and the job resumes later; `--daily-cap` limits a day's copy). Directory comparison, duplicates and consolidation have not been tested with a Drive root.
+
+The optional `tests/test_drive_live.py` measures rclone's Drive behaviour against a disposable Google account. It runs only when `ERAWAN_TEST_DRIVE_REMOTE` names a read-only Drive remote and is skipped otherwise; its docstring describes the fixture folder to build. Its measurements have not been run yet, so the rclone behaviour described above (a Google document listing with a negative size, repeated `Path` rows for duplicate names, the folder `ID` from `lsjson --stat`, and `--drive-skip-shortcuts`) comes from rclone's documentation.
 
 The optional `tests/test_sftp_live.py` integration test writes and removes a uniquely named fixture directory on the configured remote. Run it only with a disposable SFTP endpoint by setting `ERAWAN_TEST_SFTP_REMOTE` to that remote's name. In the 2026-10-14 run, it **completed successfully** against a localhost server; the full Python suite then finished with **124 passed and 0 skipped**. The disposable server was stopped after the run. AWS and Cloudflare accounts are not needed for this SFTP check.
 
@@ -328,7 +358,7 @@ sequenceDiagram
 
 <table width="100%" style="width:100%;table-layout:fixed"><colgroup><col width="58%"><col width="42%"></colgroup><tr><td valign="top"><img src="images/location-browser.png" alt="Read-only live backup browser showing invented photo directories and files" width="600"></td><td valign="top"><strong>Inspect without stopping the copy.</strong><p>This example uses invented filenames. The browser shows one directory or object prefix at a time, with the exact selected path at the bottom. Open it from the running watcher or in a second terminal.</p></td></tr></table>
 
-The browser is read-only. It lists one local directory or configured rclone remote directory immediately. Local paths also start a recursive metadata scan in a separate worker; the size tree and treemap appear when it finishes. Opening the browser does not pause the copy. Remote locations receive only the ordinary one-level listing until you explicitly start a recursive size scan or mark that remote unmetered. Run:
+The browser is read-only. It lists one local directory or configured rclone remote directory immediately (a Google document in a Drive folder shows `no size`). Local paths also start a recursive metadata scan in a separate worker; the size tree and treemap appear when it finishes. Opening the browser does not pause the copy. Remote locations receive only the ordinary one-level listing until you explicitly start a recursive size scan or mark that remote unmetered. Run:
 
 ```sh
 erawan directories browse /data/photos
@@ -766,6 +796,8 @@ These are abbreviated examples with invented photo filenames. Counts, times, and
 | `erawan wizard` | Prepares a new or resumed local, R2, or S3 job, checks its mount or bucket access, then prints read-only plan and run commands. |
 | `erawan r2 create-bucket "$BUCKET"` | Prompts for account ID and hidden management token, then prints `✓ Created R2 bucket example-backup (default jurisdiction).` |
 | `erawan r2 configure --bucket "$BUCKET"` | Prompts for account ID and hidden S3 keys, then prints `Saved private rclone configuration to /home/user/.config/rclone/rclone.conf` and `Bucket access verified: r2:example-backup`. |
+| `erawan drive configure --name gdrive` | Opens a browser sign-in with read-only access, then prints `✓ Saved private rclone configuration to /home/user/.config/rclone/rclone.conf` and `✓ Drive listing works: gdrive: (read-only)`. |
+| `erawan backup plan gdrive:Photos/2026 "$BACKUP_DEST"` | Adds `SKIP_SOURCE` rows such as `-<TAB>SKIP_SOURCE<TAB>trip/Itinerary.docx<TAB>google document, not copied`, a breakdown by reason, and the lines `Shortcuts are not followed. Trashed files are not listed.` and, for content verification, the extra download in bytes. |
 | `erawan backup run /data/photos "$BACKUP_DEST"` | Prints time-stamped runner events such as `Batch catalog: 1,240 paths; resuming at 0`, `Pruning remote copies of 0 excluded catalog paths before next batch`, and `Batch progress: 1,000/1,240 paths processed`. It keeps running until the final copy and check finish. |
 | `erawan backup plan /data/photos "$BACKUP_DEST"` | Prints action totals on stderr and TSV rows on stdout, such as `2097152<TAB>COPY_OR_SKIP<TAB>camera/video.mov<TAB>remote equality unknown`. |
 | `erawan backup status` | Prints one snapshot: `Eligible paths ... 80.6% 1,000/1,240`, `Eligible bytes ... 62.5% 25.0 GiB/40.0 GiB`, plus ETA, active transfers, and recent uploads. |
