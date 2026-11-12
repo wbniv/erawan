@@ -195,9 +195,9 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 | M‑1 | **Confirmed.** Google documents list with `Size` exactly -1 and with the export extension already in the name (`docx`, `xlsx`, `pptx`; a Drawing lists as `svg`). 360 of 3,793 files at depth 2. |
 | M‑2 | **Confirmed.** Duplicate names come back as repeated `Path` rows: 29 names across 113 rows. |
 | M‑3 | **Contradicted, fixed.** `lsjson --stat` prints no `ID` for a Drive folder or for the root. Each row of a listing does carry one. `drive_folder_id` now reads a folder's ID from its parent's listing, and the root's from `root_folder_id`, `team_drive`, or `rclone backend query` on the root's children. Two folders with the same name in one parent are refused. |
-| M‑4 | **Partly confirmed.** `--drive-skip-shortcuts` removed 12 entries from the listing. Its effect on `copy` is not measured. |
+| M‑4 | **Confirmed.** `--drive-skip-shortcuts` removes shortcuts from both the listing and a copy; without it rclone follows them, including to a file outside the chosen folder. |
 | M‑5 | **Browser half confirmed.** `rclone config update NAME scope drive.readonly` on the prepared section completed the sign-in and saved the token. |
-| M‑6 | Not measured. |
+| M‑6 | **Confirmed.** Two exports of the same unchanged Doc and Sheet differ byte for byte. |
 | M‑7 | **Confirmed.** `rclone touch` failed with `insufficientPermissions`, exit code 1, and created nothing. |
 
 **Found during the sign-in:** rclone prints `This remote uses rclone's shared Google Drive client_id, which is being retired and will stop working during 2026`. The default route (no `--client-id`) therefore has a short life. Making an own Google API client the expected route is tracked in `TODO.md`.
@@ -299,6 +299,21 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 
     **FAIL: M‑4 only.** The fixture has no shortcuts yet; the connector that built it cannot create them, and the read-only token cannot either. M‑1, M‑2, M‑3, M‑5, M‑6 and M‑7 pass. (File IDs shortened here. The M‑7 line is from the rerun after its own check was fixed to pass `--files-only`; the first run misread folder names as the probe file.)
 
+    Rerun after Will added the two shortcuts by hand:
+
+    ```
+    $ rclone lsf erawan-test-drive:erawan-fixture/shortcuts
+    link-to-hello
+    link-to-outside
+    $ rclone lsf --drive-skip-shortcuts erawan-test-drive:erawan-fixture/shortcuts
+    $ ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q -s tests/test_drive_live.py
+    .M-4 lsjson: {'default': ['link-to-hello', 'link-to-outside'], 'skip': []}
+    M-4 copy: {'default': ['link-to-hello', 'link-to-outside'], 'skip': []}
+    7 passed in 106.14s (0:01:46)
+    ```
+
+    **PASS** (2026‑11‑12). All seven measurements pass. Without the flag rclone lists and copies both shortcut targets, including the file outside the fixture; with it, neither is listed or copied.
+
 6. Preview the fixture: `erawan backup plan erawan-test-drive:erawan-fixture /tmp/erawan-drive-dest/fixture`. The summary shows the fixture's known counts for `google document, not copied` and `duplicate name in folder`, and no shortcut target appears in the rows.
 
     ```
@@ -388,7 +403,6 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 
 ### Still open
 
-- **Step 5, M‑4:** needs two shortcuts created by hand in `erawan-fixture/shortcuts`.
 - **Step 10:** the wizard route has not been walked through interactively.
 
 ### Bugs found by running against a real Drive, all fixed with tests
