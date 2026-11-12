@@ -20,7 +20,7 @@ The outcome wanted: a person can point Erawan at a Drive folder, see exactly wha
 
 ## Approach
 
-Add a `DriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
+Add a `GoogleDriveSource` subclass of `RemoteSource`, selected when the source remote's rclone type is `drive`. Everything Drive-specific lives there and in one new setup command. The copy engine, catalog, exclusions, quarantine, windows and caps are unchanged.
 
 The work is four phases. Each one is useful alone, and the order lets Phase 0 change the design before code exists.
 
@@ -46,7 +46,7 @@ If a measurement contradicts the table in **Context**, update this plan before s
 
 **Bind the folder (G‑3).** Add `root_folder_id` and `team_drive` to `IDENTITY_KEYS` in [`locations.py`](../../bin/locations.py). Add `drive_folder_id(location)`, which runs `rclone lsjson --stat` and returns the `ID`. `job_binding` in [`backup.py`](../../bin/backup.py) saves it as `source_drive_folder_id` and compares it on every start. A Drive folder ID is unique across Google, so one check catches another account, another shared drive and a moved path. A mismatch raises `EndpointChanged` and prints both IDs. A saved Drive job that lacks the field is refused as a different job. Erawan is unreleased and [`AGENTS.md`](../../AGENTS.md) rules out legacy compatibility, so there is no migration.
 
-**Classify instead of failing (G‑1, G‑2).** `DriveSource.load_inventory` reads the whole listing and sorts every row into one of three sets:
+**Classify instead of failing (G‑1, G‑2).** `GoogleDriveSource.load_inventory` reads the whole listing and sorts every row into one of three sets:
 
 - a regular file goes into the inventory as now;
 - a Google document (`Size` below 0, as M‑1 confirms) is omitted with the reason `google document, not copied`;
@@ -54,7 +54,7 @@ If a measurement contradicts the table in **Context**, update this plan before s
 
 Omitted paths are saved beside the inventory as `source-omitted.json` and reported by `plan` as `SKIP_SOURCE` rows with their reason. This reuses the existing "first rule that omits each path" display. They never enter the catalog, so `--files-from0` never names them and rclone never copies them. The job finishes normally and `status` keeps a `Skipped at source` line, so the omission stays visible after the run. Rejected alternative: stopping the job on any duplicate, which makes one stray file in a 200 GB Drive block the whole backup.
 
-**Do not follow shortcuts (G‑4).** `DriveSource.source_flags()` returns `['--drive-skip-shortcuts']`. The inventory listing, the copy command at [`backup.py:2028`](../../bin/backup.py) and the check at [`backup.py:339`](../../bin/backup.py) all add it. `plan` prints one line saying shortcuts are not followed, since a skipped shortcut cannot be counted without a second full listing.
+**Do not follow shortcuts (G‑4).** `GoogleDriveSource.source_flags()` returns `['--drive-skip-shortcuts']`. The inventory listing, the copy command at [`backup.py:2028`](../../bin/backup.py) and the check at [`backup.py:339`](../../bin/backup.py) all add it. `plan` prints one line saying shortcuts are not followed, since a skipped shortcut cannot be counted without a second full listing.
 
 **Browser (G‑1).** [`size_tree.py`](../../bin/size_tree.py) accepts a negative size only for a Drive location, counts the file as 0 B, shows `no size` on its row and a footer count.
 
@@ -82,7 +82,7 @@ The wizard's source step gains a **Google Drive…** entry. With no Drive remote
 
 ### Critical files
 
-- [`bin/remote_source.py`](../../bin/remote_source.py): `DriveSource`, `source_flags()`, classification, `source-omitted.json`
+- [`bin/remote_source.py`](../../bin/remote_source.py): `GoogleDriveSource`, `source_flags()`, classification, `source-omitted.json`
 - [`bin/locations.py`](../../bin/locations.py): identity keys, `drive_folder_id`
 - [`bin/backup.py`](../../bin/backup.py): binding, source flags on copy and check, `--drive-docs`, omitted rows in the plan, status fields
 - [`bin/wizard.py`](../../bin/wizard.py): `choose_source` Drive route
@@ -101,7 +101,7 @@ How a Drive source moves from the command line to a finished job:
 flowchart TD
     A["erawan backup plan or run<br/>gdrive:PATH DEST"] --> B{"rclone type<br/>is drive?"}
     B -- no --> R["RemoteSource<br/>unchanged"]
-    B -- yes --> C["DriveSource"]
+    B -- yes --> C["GoogleDriveSource"]
     C --> D["lsjson --stat<br/>read folder ID"]
     D --> E{"job.json has a<br/>different folder ID?"}
     E -- yes --> X["EndpointChanged<br/>run stops, both IDs shown"]
