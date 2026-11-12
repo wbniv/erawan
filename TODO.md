@@ -27,7 +27,7 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
-- [T3] **Make an own Google API client the expected Drive route** — rclone warns that its shared Drive client ID is being retired during 2026, so `erawan drive configure` without `--client-id` will stop working. T3: needs a decision on how the setup guides someone through creating a client, then wizard, docs and tests. [plan](docs/plans/2026-11-12-google-drive-source.md)
+- [wip T3] <!-- agent:abd19ec3f1b084ae6 --> **Make an own Google API client the expected Drive route** — rclone warns that its shared Drive client ID is being retired during 2026, so `erawan drive configure` without `--client-id` will stop working. T3: needs a decision on how the setup guides someone through creating a client, then wizard, docs and tests. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch
