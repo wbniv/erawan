@@ -1,0 +1,28 @@
+*{box-sizing:border-box}
+body{margin:0;background:#3d3833;color:#f5f0e8;font:16px/1.5 system-ui,sans-serif;--speed:.25;--travel:3;--strength:3}
+body.subtle{--speed:1;--travel:1;--strength:1}
+header{position:sticky;top:0;background:#3d3833f5;z-index:2;border-bottom:1px solid #706960;padding:16px 24px}
+h1{font-size:24px;margin:0 0 8px}
+button,select{font:inherit;padding:10px 15px;border:1px solid #81786d;border-radius:8px;background:#4a4641;color:#f5f0e8;cursor:pointer;min-height:44px}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #b8ef00;outline-offset:3px}
+#motion{background:#b8ef00;color:#24211e;border-color:#b8ef00}
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.controls label{display:flex;align-items:center;gap:8px}
+#status,.legend{font-size:14px;color:#c8c0b8;margin:10px 0 0}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:24px;max-width:1440px;margin:auto}
+.proposal{background:#4a4641;border:1px solid #706960;border-radius:12px;overflow:hidden;scroll-margin-top:210px}
+.proposal h2{font-size:20px;margin:16px 20px 5px}
+.proposal p{margin:8px 20px 16px;font-size:14px;color:#c8c0b8}
+.proposal svg{display:block;width:100%;height:auto}
+.proposal[hidden]{display:none}
+.motion-opacity{opacity:calc(var(--alpha)*var(--strength))}
+.motion{animation-duration:calc(var(--duration)*var(--speed));animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-play-state:paused;transform-box:view-box;transform-origin:430px 150px}
+.motion-on:not(.tab-hidden) .visible .motion{animation-play-state:running}
+.drift{animation-name:drift}.turn{animation-name:turn}.scale{animation-name:scale}.pulse{opacity:.5;animation-name:pulse}.dash{animation-name:dash;animation-timing-function:linear}
+@keyframes drift{0%,100%{transform:translate(0,0)}50%{transform:translate(calc(var(--dx)*var(--travel)),calc(var(--dy)*var(--travel)))}}
+@keyframes turn{0%,100%{transform:rotate(0)}50%{transform:rotate(calc(var(--turn)*var(--travel)))}}
+@keyframes scale{0%,100%{transform:scale(1)}50%{transform:scale(calc(1 + (var(--sx) - 1)*var(--travel)),calc(1 + (var(--sy) - 1)*var(--travel)))}}
+@keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+@keyframes dash{0%,100%{stroke-dashoffset:0}50%{stroke-dashoffset:calc(var(--shift)*var(--travel))}}
+@media(max-width:700px){body{--travel:1.5}body.subtle{--travel:.5}main{grid-template-columns:1fr;padding:12px}header{padding:12px;position:static}.proposal{scroll-margin-top:300px}.controls{gap:8px}.controls label{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){body:not(.motion-opt-in) .motion{animation:none!important}}

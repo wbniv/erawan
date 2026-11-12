@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Erawan — A4 overview and use cases</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:#15273a;background:#fff;font-family:Arial,sans-serif}.sheet{width:210mm;min-height:297mm;padding:10mm 17mm 8mm;background:linear-gradient(135deg,#eefaf9 0%,#fff 40%)}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #c9dce4;padding-bottom:5mm}.wordmark{font-size:30pt;font-weight:700;letter-spacing:-1.5px}.badge{font-size:9pt;color:#067d83;letter-spacing:1px;text-transform:uppercase}h1{font-size:26pt;letter-spacing:-1px;line-height:1.05;margin:5mm 0 3mm}p{font-size:10.5pt;line-height:1.43;margin:0}.lead{max-width:170mm;color:#455c70}.screen{margin:4mm 0 0}.screen img{display:block;width:134mm;margin:auto;border-radius:3mm}.caption{font-size:8pt;color:#52697c;margin:2mm 0 0}.features{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5mm;margin-top:4mm}.features section{border-top:3px solid #239dc2;padding-top:3mm}.features section:nth-child(2){border-color:#43bc91}.features section:nth-child(3){border-color:#9c7bed}h2{font-size:12pt;margin:0 0 2mm}.features p{font-size:9.2pt;line-height:1.4}.start{margin-top:4mm;background:#102034;color:#e6eef8;padding:4mm 5mm;border-radius:3mm;display:grid;grid-template-columns:1fr 1fr;gap:5mm}.start p{font-size:9pt}.start code{display:block;color:#7ce0ca;font-size:12pt;margin:2mm 0;font-family:monospace}.requirements{margin-top:3mm;font-size:8.5pt;color:#455c70}footer{margin-top:3mm;padding-top:3mm;border-top:1px solid #c9dce4;display:flex;justify-content:space-between;gap:5mm;font-size:8pt;color:#52697c}a{color:inherit;text-decoration:none}.endpoints{margin-top:4mm;border:1px solid #c9dce4;border-radius:3mm;overflow:hidden;break-inside:avoid}.endpoints table{width:100%;border-collapse:collapse;table-layout:fixed}.endpoints th{text-align:left;padding:2mm 3mm 1mm;font-size:10pt;color:#067d83;background:#e9f4f5}.endpoints td{vertical-align:top;padding:1.5mm 3mm 2mm;font-size:8.8pt;line-height:1.35}.endpoints th+th,.endpoints td+td{border-left:1px solid #c9dce4}.endpoint-note{padding:1.5mm 3mm;font-size:7.8pt;line-height:1.3;border-top:1px solid #c9dce4;color:#455c70}h1,h2{break-after:avoid}section,.screen,.start,footer{break-inside:avoid}p{orphans:3;widows:3}@media screen{body{background:#dde5eb;padding:24px}.sheet{margin:auto;box-shadow:0 8px 40px #15273a22}}
+
+.sheet{break-after:page}.sheet:last-child{break-after:auto}
+.practice{background:linear-gradient(155deg,#f0f6fe 0%,#fff 45%);padding-top:11mm}
+.practice header{padding-bottom:3mm}.practice .wordmark{font-size:23pt}.practice h1{font-size:24pt;margin:4mm 0 3mm}
+.principles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4mm;margin:3mm 0 3mm}
+.principles div{border-top:2.5px solid #23b2c4;padding-top:2mm}.principles div:nth-child(2){border-color:#4bbd91}.principles div:nth-child(3){border-color:#9c7bed}
+.principles strong{display:block;font-size:9pt;letter-spacing:1.2px;color:#087d83}.principles p{font-size:8.5pt;line-height:1.3;margin-top:1mm}
+.usecase{display:grid;grid-template-columns:94mm 1fr;gap:6mm;padding:3mm 0;border-top:1px solid #d6e3e9;break-inside:avoid}
+.usecase h2{font-size:12pt;margin-bottom:1mm}.usecase p{font-size:9pt;line-height:1.35}.usecase .detail{font-size:8pt;color:#52697c;margin-top:1mm}
+.example{background:#edf4f8;border-radius:2mm;padding:2.5mm 3mm;align-self:center;font-size:8.3pt;line-height:1.45}.example strong{color:#087d83}.example .arrow{color:#087d83;font-weight:bold}.example small{font-size:7.6pt;color:#52697c}
+.demo-row{display:grid;grid-template-columns:48mm 1fr;gap:5mm;margin-top:4mm;break-inside:avoid;align-items:center}
+.demo-row h2{font-size:13pt;margin-bottom:2mm}.demo-row p{font-size:8.8pt;line-height:1.4}.demo-row code{display:block;font-size:9pt;color:#087d83;margin:2mm 0;font-weight:bold}.demo-row figure{margin:0}.demo-row img{display:block;width:100%;border-radius:2mm}.demo-row figcaption{font-size:7pt;line-height:1.3;color:#52697c;margin-top:1mm}
+.practice footer{margin-top:3mm;padding-top:2mm}.practice .watch-key{display:flex;gap:3mm;margin-top:2mm;font-size:7.5pt;color:#52697c}.swatch{display:inline-block;width:10mm;height:1.7mm;border-radius:1mm;margin-right:1mm;background:linear-gradient(90deg,#267bf5,#32d4df)}.swatch.bytes{background:linear-gradient(90deg,#ffba50,#3dcb8d)}
+@media screen{.sheet+.sheet{margin-top:24px}}
+
+.endpoints th{padding:1.6mm 2mm;font-size:8.5pt}.endpoints td{padding:.7mm 2mm;font-size:8pt;line-height:1.25}.endpoints th:nth-child(2),.endpoints th:nth-child(3),.endpoints td:nth-child(2),.endpoints td:nth-child(3){text-align:center}.endpoints tbody tr+tr td{border-top:1px solid #dfebef}.endpoints tbody tr:nth-child(even){background:#f5fafb}.endpoint-note{font-size:7.5pt}
+
+.sheet:not(.practice) header{padding-bottom:3mm}.sheet:not(.practice) h1{margin:3mm 0 2mm}.sheet:not(.practice) .endpoints{margin-top:3mm}.sheet:not(.practice) .screen{margin-top:3mm}.sheet:not(.practice) .features{margin-top:3mm}.sheet:not(.practice) .start{margin-top:3mm;padding-top:3mm;padding-bottom:3mm}.sheet:not(.practice) footer{margin-top:2mm}
+</style></head><body><main class="sheet">
+<header><div class="wordmark">Erawan</div><div class="badge">Visual · verified · versatile</div></header>
+<h1>See your files move.<br>Know what was verified.</h1>
+<p class="lead">Visual backups, folder comparison, and reviewed file consolidation.<br>Follow the bytes, inspect the differences, and choose what to keep.</p>
+<section class="endpoints" aria-label="Backup source and destination types">
+<table aria-label="Backup source and destination support">
+<colgroup><col style="width:37%"><col style="width:11%"><col style="width:13%"><col style="width:39%"></colgroup>
+<thead><tr><th scope="col">Endpoint type</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Key detail</th></tr></thead>
+<tbody>
+<tr><td>Local folders &amp; mounted disks</td><td>Yes</td><td>Yes*</td><td>Includes mounted USB drives &amp; shares</td></tr>
+<tr><td>SFTP servers (over SSH)</td><td>Yes</td><td>Yes</td><td>Including one SFTP server to another</td></tr>
+<tr><td>Cloudflare R2 &amp; Amazon S3</td><td>Yes</td><td>Yes</td><td>To: a dedicated prefix inside a bucket</td></tr>
+<tr><td>SMB, WebDAV &amp; FTP servers</td><td>Yes</td><td>Yes</td><td>Via configured rclone remotes</td></tr>
+<tr><td>Running Docker containers</td><td>Yes</td><td>Yes</td><td>Filesystem accessible from this host</td></tr>
+<tr><td>Google Drive</td><td>Yes†</td><td>Planned</td><td>Read-only source setup</td></tr>
+<tr><td>Other configured rclone remotes</td><td>Check</td><td>Check</td><td>Backend-specific validation needed</td></tr>
+<tr><td>Linux SSH peer (rsync mode)</td><td>No</td><td>Yes</td><td>Requires a local source</td></tr>
+</tbody></table>
+<p class="endpoint-note">Backup routes, not an exhaustive tested-pair list. * Local destinations must be below a non-root mount. † Drive source is implemented; verification is in progress. Other workflows have different endpoint support.</p>
+</section>
+<figure class="screen"><img src="../images/quick-start/gradient-copy-progress.svg" alt="Erawan backup progress with blue-to-cyan file progress and amber-to-green byte progress."><figcaption class="caption">Actual progress renderer with demo data. Copying is followed by destination verification.</figcaption></figure>
+<div class="features">
+<section><h2>Back up &amp; watch</h2><p>Copy to a dedicated local or remote destination. Follow live progress, then check the verification result.</p></section>
+<section><h2>Compare &amp; consolidate</h2><p>Review selected folders and one KEEP location. Copy missing files and verify retained content.</p></section>
+<section><h2>Find repeated files</h2><p>Find full-hash content matches across chosen roots. Review kept copies before linking or deleting extras.</p></section>
+</div>
+<div class="start"><div><strong>Start with a preview</strong><code>erawan wizard</code><p>Choose your source, destination,<br>and options visually.</p></div><div><strong>Follow a running backup</strong><code>erawan backup watch</code><p>Follow every file, byte, and verification step.</p></div></div>
+<p class="requirements"><strong>For Linux.</strong> Python 3.10+; rclone for rclone destinations. The rsync-over-SSH mode requires SSH tools and rsync. Development software: run from a source checkout; no packaged release is advertised.</p>
+<footer><span>MIT licensed · 12 November 2026<br>Repository currently private · 1 / 2</span><a href="https://github.com/wbniv/erawan">github.com/wbniv/erawan<br>Quick Start: docs/quick-start.md</a></footer>
+</main>
+<main class="sheet practice">
+<header><div class="wordmark">Erawan</div><div class="badge">In practice · three ways to use it</div></header>
+<h1>Make room. Bring files together.<br>See what happens next.</h1>
+<div class="principles">
+<div><strong>VISUAL</strong><p>Choose in the wizard.<br>Follow the gradient progress bars.</p></div>
+<div><strong>VERIFIED</strong><p>Check copied content.<br>Match duplicates by complete hashes.</p></div>
+<div><strong>VERSATILE</strong><p>Back up, consolidate, or deduplicate.<br>Pick the workflow for the job.</p></div>
+</div>
+<section class="usecase"><div><h2>01 · Back up &amp; watch</h2><p><strong>Protect a photo library or copy a server archive.</strong> Back up to a mounted USB disk, SFTP server, or cloud destination. Follow copying and the verification result.</p></div><div class="example"><strong>A second home for your photos</strong><br>Photos on laptop <span class="arrow">→</span> mounted USB archive<br><span class="arrow">Choose → preview → copy → verify</span><br><small>Watch files, bytes, rates, and active transfers.</small></div></section>
+<section class="usecase"><div><h2>02 · Compare &amp; consolidate</h2><p><strong>Bring scattered collections into one archive.</strong> Compare an old laptop folder and a USB collection with your chosen KEEP folder. Review missing files and conflicts, then apply.</p></div><div class="example"><strong>One KEEP, fewer scattered collections</strong><br>KEEP: beach.jpg + notes.txt<br>Old laptop: garden.jpg <span class="arrow">↘</span><br>USB: birthday.jpg <span class="arrow">→ KEEP: all four files</span></div></section>
+<section class="usecase"><div><h2>03 · Find repeated files</h2><p><strong>Find the same content under different names.</strong> Scan selected local folders, inspect groups proven by full SHA-256 hashes, and choose the copy to retain before linking or deleting extras.</p></div><div class="example"><strong>Different names. Identical content.</strong><br>Photos/beach.jpg<br>Imports/IMG_0421.jpg<br><span class="arrow">Same full hash → review one group</span><br><small>Choose KEEP; review an action before applying.</small></div></section>
+<section class="demo-row"><div><h2>Start visually.</h2><code>erawan wizard</code><p>Choose a task, then select locations and options with guided menus and browsing.</p><p style="margin-top:2mm">For backup, review the plan and run commands. For duplicates, choose roots and open the scan review.</p></div><figure><img src="../images/quick-start/wizard-task-menu.svg" alt="Current Erawan wizard task menu: Back up one source, Compare and consolidate directories, Find duplicate files."><figcaption>Current wizard menu captured from the application's renderer.</figcaption></figure></section>
+<section class="demo-row"><div><h2>Stay with the job.</h2><code>erawan backup watch</code><p>Open a live view of the running backup. Track selected files and bytes, transfer rates, and the files moving now.</p><p style="margin-top:2mm">Copying is followed by verification. With multiple jobs, add <strong>--job NAME</strong>. Press <strong>q</strong> to leave the watcher; the backup continues.</p><div class="watch-key"><span><i class="swatch"></i>Paths</span><span><i class="swatch bytes"></i>Bytes</span></div></div><figure><img src="../images/quick-start/gradient-watch-excerpt.svg" alt="Erawan's live backup view with blue-to-cyan path progress, amber-to-green byte progress, transfer-rate history, and active files."><figcaption>Live-view excerpt from the actual renderer, with demo data. Verification follows copying.</figcaption></figure></section>
+<footer><span>Visual · Verified · Versatile<br>Endpoint support varies by workflow · 2 / 2</span><span>Start with docs/quick-start.md<br>github.com/wbniv/erawan</span></footer>
+</main>
+</body></html>

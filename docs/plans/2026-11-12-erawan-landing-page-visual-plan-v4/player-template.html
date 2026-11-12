@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Erawan v4 · situation simulations</title>
+<style>
+:root{--ink:#192b42;--muted:#52667b;--teal:#087d86;--dark:#102034;--pale:#e3edf2}*{box-sizing:border-box}body{margin:0;background:#f4f8fa;color:var(--ink);font:16px/1.45 system-ui,sans-serif}button,input,select{font:inherit}button{min-height:44px;border:1px solid #b8cfd7;border-radius:8px;background:white;color:var(--ink);padding:9px 14px;cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #9876cc;outline-offset:3px}button[aria-pressed=true],.primary{background:var(--teal);color:white;border-color:var(--teal)}header{max-width:1320px;margin:auto;padding:24px 24px 10px}.mast{display:flex;align-items:center;justify-content:space-between;gap:16px}.wordmark{font-weight:750;font-size:28px}.badge{font-size:12px;letter-spacing:.05em;color:var(--teal)}h1{font-size:clamp(25px,3vw,34px);margin:13px 0 7px}h2{font-size:19px;margin:0 0 12px}p{margin:8px 0}main{max-width:1320px;margin:auto;padding:0 24px 28px}.muted{color:var(--muted)}.task-nav,.scenario-nav,.controls{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.scenario-nav button{font-size:14px}.steps{display:flex;gap:8px;list-style:none;padding:0;margin:20px 0;flex-wrap:wrap}.steps li{padding:7px 11px;background:#e3edf2;border-radius:20px;font-size:14px}.steps .current{background:#102034;color:white}.steps .past{background:#d7eee5;color:#216b57}.stage-copy{background:white;border-left:4px solid var(--teal);padding:14px 18px;margin-bottom:16px;min-height:84px}.scene{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,1fr);align-items:stretch;gap:16px}.endpoint{background:white;padding:18px;border:1px solid #d5e2e8;border-radius:12px;min-width:0}.endpoint-label{font-size:12px;letter-spacing:.06em;color:var(--teal);font-weight:700}.files{list-style:none;padding:0;margin:14px 0 0}.file{position:relative;padding:11px 12px;margin-top:8px;background:#f0f5f8;border:1px solid #d6e2e9;border-radius:8px;overflow:hidden;min-height:66px}.filename{font-size:15px;font-weight:650;overflow-wrap:anywhere;display:block;position:relative}.file-note{font-size:12px;color:var(--muted);display:block;position:relative}.file-fill{position:absolute;inset:0 auto 0 0;background:#d9eee8}.file.verified{border-color:#78bfa8}.file.conflict{border-color:#bd8a32;background:#fff3df}.file.removed{border-style:dashed;background:#f8eeee;color:#875d5d}.file.removed .filename{text-decoration:line-through}.file.shared{border-color:#a78bcc;background:#f3eef9}.empty{padding:28px 12px;border:1px dashed #bfd0d9;border-radius:8px;color:var(--muted);font-size:14px}.transit{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;color:var(--muted);font-size:13px;min-height:180px}.track{position:relative;width:100%;height:28px;border-top:2px solid #9ebdc7;margin-top:18px}.track:after{content:'›';position:absolute;right:0;top:-25px;font-size:28px;color:var(--teal)}.packet{position:absolute;top:-9px;left:0;width:18px;height:13px;border-radius:3px;background:linear-gradient(90deg,#2979ff,#35c8ce);opacity:0;animation:travel 2s ease-in-out infinite;animation-play-state:paused}.copying .packet{opacity:1}.playing.copying .packet{animation-play-state:running}.packet.second{animation-delay:-1s}.transit .relay{padding:9px;border:1px solid #bcd4dc;border-radius:8px;background:#edf4f6;font-weight:650}.metrics{background:var(--dark);border-radius:12px;padding:18px;color:#e8f0f9;margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:18px}.metric-label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:9px;gap:10px}.bar{height:13px;background:#294054;border-radius:4px;overflow:hidden}.bar>span{display:block;height:100%;background:linear-gradient(90deg,#2979ff,#35cbdb);width:0}.bar.verify>span{background:linear-gradient(90deg,#9f71f7,#39b3e8)}.metrics small{display:block;color:#b6c9d9;margin-top:9px;font-size:12px}.review{margin-top:16px;padding:18px;background:#fff6df;border:1px solid #cba662;border-radius:12px}.review[hidden]{display:none}.review p{max-width:90ch}.review-fields{display:flex;gap:14px;flex-wrap:wrap;margin:14px 0}.review-fields label{display:flex;flex-direction:column;gap:5px;font-size:14px;max-width:100%}input,select{border:1px solid #9cb6c2;border-radius:6px;padding:9px;background:white;max-width:100%}input{width:300px}.decision{color:#166a58;font-size:14px;margin:8px 0}.error{color:#983d34}.outcome{padding:16px 18px;background:#e3f2eb;border-radius:10px;margin-top:16px}.outcome[hidden]{display:none}.controls{align-items:center;border-top:1px solid #cedfe5;padding-top:16px}.seek{display:flex;align-items:center;gap:10px;flex:1;min-width:240px;font-size:13px}.seek input{width:100%;padding:0}.notes{font-size:13px;color:var(--muted);margin:16px 0 0}.status{font-size:14px;color:var(--muted);min-height:24px}.storage{font-size:13px;margin-top:10px;color:#72549d}.hash-match{font-size:13px;color:#72549d;font-weight:600}.rowpop{animation:appear .35s ease-out}@keyframes travel{from{transform:translateX(0)}to{transform:translateX(125px)}}@keyframes appear{from{opacity:.3;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}@media(max-width:760px){header{padding:16px 14px 8px}main{padding:0 14px 24px}.mast{align-items:flex-start;flex-direction:column;gap:5px}.badge{font-size:10px}.task-nav button{flex:1;font-size:13px;padding:8px}.scenario-nav{display:grid;grid-template-columns:1fr 1fr}.scene{grid-template-columns:1fr;gap:8px}.transit{min-height:66px;flex-direction:row;gap:14px}.track{width:85px;margin:0;transform:rotate(90deg);height:10px}.transit .relay{font-size:12px}.packet{width:10px}.metrics{grid-template-columns:1fr;gap:14px}.steps{gap:5px}.steps li{font-size:12px}.endpoint{padding:14px}.controls{gap:7px}.controls button{font-size:14px;padding:8px 10px}.seek{flex-basis:100%}@keyframes travel{from{transform:translateX(0)}to{transform:translateX(65px)}}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.packet{display:none!important}}body.reduced .packet{display:none}body.reduced .rowpop{animation:none}
+</style></head><body>
+<header><div class="mast"><span class="wordmark">Erawan</span><span class="badge">SIMULATION · FICTIONAL FILES · COMPRESSED TIME</span></div><h1 id="title"></h1><p class="muted">Explore the review decisions and outcomes. This player does not operate on files.</p></header>
+<main>
+<nav class="task-nav" aria-label="Workflow"></nav><nav class="scenario-nav" aria-label="Situation"></nav>
+<ol class="steps" aria-label="Simulation stages"></ol>
+<section class="stage-copy" aria-label="Current stage"><h2 id="stage-title"></h2><p id="caption"></p></section>
+<div class="scene">
+<section class="endpoint" aria-labelledby="source-title"><span class="endpoint-label">STARTING FILES</span><h2 id="source-title"></h2><div id="source-files"></div></section>
+<div class="transit" aria-hidden="true"><span class="relay">Erawan</span><div class="track"><span class="packet"></span><span class="packet second"></span></div><span id="transit-label"></span></div>
+<section class="endpoint" aria-labelledby="dest-title"><span class="endpoint-label">DESTINATION / RETAINED PATHS</span><h2 id="dest-title"></h2><div id="dest-files"></div><div id="storage" class="storage"></div></section>
+</div>
+<section class="metrics" aria-label="Simulation progress"><div><div class="metric-label"><span id="copy-label">Files copied</span><span id="copy-value"></span></div><div class="bar" role="progressbar" id="copy-progress" aria-labelledby="copy-label" aria-valuemin="0" aria-valuemax="100"><span></span></div><small id="copy-note"></small></div><div><div class="metric-label"><span id="verify-label">Content verified</span><span id="verify-value"></span></div><div class="bar verify" role="progressbar" id="verify-progress" aria-labelledby="verify-label" aria-valuemin="0" aria-valuemax="100"><span></span></div><small id="verify-note"></small></div></section>
+<section class="review" hidden aria-labelledby="review-heading"><h2 id="review-heading">Review decision · demo paused</h2><p id="review-text"></p><div class="review-fields"></div><p id="review-error" class="error" role="alert"></p><button id="approve" class="primary">Approve in demo &amp; continue</button></section>
+<p class="decision" id="decision"></p><section class="outcome" hidden aria-label="Simulation result"><h2>Illustrative outcome</h2><p id="outcome-text"></p></section>
+<div class="controls"><button id="play" class="primary">Play simulation</button><button id="next">Next stage</button><button id="restart">Restart</button><label class="seek">Stage position <input id="seek" type="range" min="0" max="100" value="0" aria-label="Current stage position"></label></div>
+<div class="status" role="status" aria-live="polite" id="status"></div><p class="notes" id="notes"></p>
+</main>
+<script>
+'use strict';
+const scenarios=__SCENARIOS__;
+const $=s=>document.querySelector(s), families={backup:'Back up & watch',consolidate:'Compare & consolidate',duplicates:'Find repeated files'};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let current=scenarios[0],index=0,elapsed=0,playing=false,approved=false,keeper=0,action='delete',resolution='proposal-client-b.pdf',lastTime=0,raf=0,renderKey='',announcement='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kind=()=>current.stages[index].kind;
+const duration=()=>current.stages[index].duration;
+const fraction=()=>duration()?Math.min(1,elapsed/duration()):0;
+const reached=k=>current.stages.findIndex(s=>s.kind===k)>=0&&index>current.stages.findIndex(s=>s.kind===k);
+function say(s){if(s!==announcement){$('#status').textContent=s;announcement=s;}}
+function incoming(){const found=new Set(current.dest.map(f=>f.name+'|'+f.hash));return current.source.map(f=>({...f,name:current.resolution?resolution:f.name})).filter(f=>{let key=f.name+'|'+f.hash;if(found.has(key))return false;found.add(key);return true;});}
+function targetFiles(){return current.dest.concat(incoming());}
+function row(f,note,cls='',pct=0){return `<li class="file ${cls}">${pct>0?`<span class="file-fill" style="width:${pct}%"></span>`:''}<span class="filename">${esc(f.origin?f.origin+' / '+f.name:f.name)}</span><span class="file-note">${esc(note)}</span></li>`;}
+function list(rows,empty='No destination files yet.'){return rows.length?`<ul class="files">${rows.join('')}</ul>`:`<div class="empty">${esc(empty)}</div>`;}
+function progress(id,value,label){const e=$(id);e.setAttribute('aria-valuenow',String(Math.round(value)));e.setAttribute('aria-valuetext',label);e.firstElementChild.style.width=value+'%';}
+function renderFiles(){
+ const k=kind(),p=fraction(),dup=current.family==='duplicates';
+ if(!dup){
+  const incomingFiles=incoming(),all=targetFiles(),copying=k==='copy',copyDone=reached('copy'),checking=k==='verify',verified=k==='done';
+  const units=copying?p*incomingFiles.length:copyDone?incomingFiles.length:0;
+  const count=Math.floor(units+1e-8),verifyUnits=checking?p*all.length:verified?all.length:0;
+  $('#source-files').innerHTML=list(current.source.map(f=>row(f,`${f.size} MiB · ${current.resolution?'content '+f.hash:'source retained'}`,current.resolution?'conflict':'')));
+  const rows=current.dest.map((f,i)=>row(f,(verified||verifyUnits>=i+1?'Content verified · ':'Already present · ')+(current.resolution?'original content '+f.hash:'no new copy'),verified||verifyUnits>=i+1?'verified':''));
+  incomingFiles.forEach((f,i)=>{const amount=Math.max(0,Math.min(1,units-i)),isVerified=verified||verifyUnits>=current.dest.length+i+1;if(amount>0||copyDone)rows.push(row(f,isVerified?'Content verified':amount>=1?'Copied · awaiting verification':`Copying ${Math.round(amount*100)}%`,isVerified?'verified':'',amount*100));});
+  $('#dest-files').innerHTML=list(rows);$('#storage').textContent=current.resolution?'Original file preserved; incoming file uses the reviewed name.':'';
+  $('#copy-label').textContent='Files present';$('#copy-value').textContent=`${current.dest.length+count} / ${all.length}`;
+  progress('#copy-progress',(current.dest.length+units)/all.length*100,`${current.dest.length+count} of ${all.length} files present`);
+  $('#copy-note').textContent=`${current.dest.length} already present · ${incomingFiles.length} selected for copying`;
+  $('#verify-label').textContent='Content verified';$('#verify-value').textContent=`${Math.floor(verifyUnits)} / ${all.length}`;
+  progress('#verify-progress',verifyUnits/all.length*100,`${Math.floor(verifyUnits)} of ${all.length} files verified`);
+  $('#verify-note').textContent=verified?'Demo verification complete.':copyDone?'Copying complete; verification is a separate step.':'No verification result claimed while copying.';
+  $('#outcome-text').textContent=current.resolution?`Both proposal.pdf (original content A) and ${resolution} (incoming content B) remain. The new copy is verified in this demo.`:`${all.length} retained files; ${incomingFiles.length} copied in this demo, ${current.dest.length} already present. Verification is complete; source files remain.`;
+ }else{
+  const scanned=reached('scan'),scanUnits=k==='scan'?p*current.source.length:scanned?current.source.length:0;
+  const applying=k==='apply',done=k==='done',affected=current.source.length-1,applied=action==='retain'?0:done?affected:applying?Math.floor(p*affected+1e-8):0;
+  $('#source-files').innerHTML=list(current.source.map((f,i)=>row(f,scanUnits>=i+1?'Full-hash match · illustrative content A':k==='scan'?'Reading complete content…':'Independent file copy',scanUnits>=i+1?'verified':'')));
+  let cursor=0;const rows=current.source.map((f,i)=>{const chosen=i===keeper,changed=!chosen&&cursor++<applied;if(changed&&action==='delete')return row(f,'Removed in demo · journal records this path','removed');if((changed||chosen&&(applied>0))&&action==='link')return row(f,'Shared inode A · read-only · path retained','shared');return row(f,action==='retain'&&done?'Independent backup intentionally retained':chosen&&approved?'Chosen keeper':'Independent copy');});
+  $('#dest-files').innerHTML=list(rows);$('#storage').textContent=done?(action==='link'?`${current.source.length} paths → 1 shared inode · read-only`:action==='retain'?`${current.source.length} independent copies retained · 0 MiB reclaimed`:`${current.source.length-applied} retained copy · ${applied} removed path(s) recorded in demo journal`):scanned?'All listed files share one complete illustrative hash.':'';
+  $('#copy-label').textContent='Files fully hashed';$('#copy-value').textContent=`${Math.floor(scanUnits)} / ${current.source.length}`;
+  progress('#copy-progress',scanUnits/current.source.length*100,'Illustrative complete-content scan progress');$('#copy-note').textContent='Exact content equality; no visual-similarity matching.';
+  $('#verify-label').textContent=action==='retain'?'Changes requested':'Reviewed changes';$('#verify-value').textContent=action==='retain'?'None':`${applied} / ${affected}`;
+  progress('#verify-progress',action==='retain'?0:applied/affected*100,'Approved demo action progress');$('#verify-note').textContent=action==='retain'?'Retaining both backups is a valid result.':'Actions follow full-hash grouping, explicit review and a dry run.';
+  $('#outcome-text').textContent=action==='retain'?'Both independent backups remain. No storage is reclaimed and no cleanup is implied.':action==='link'?`Both paths remain, sharing one inode. Linked files are read-only. A demo journal records the change; undo would need surviving content and free space.`:`The selected keeper ${current.source[keeper].name} remains. ${affected} extra path(s) are removed only inside this fictional demonstration; a demo journal records them.`;
+ }
+ $('#transit-label').textContent=k==='copy'?(current.relay?'A → Erawan → B':'Copy selected files'):k==='verify'?'Read back content':k==='scan'?'Full-content hash':k==='apply'?(action==='retain'?'Keep independent copies':action==='link'?'Share one inode':'Reviewed deletion'):k==='waiting'?'Waiting for window':k==='review'?'Review first':k==='done'?'Inspect result':'Inspect locations';
+ $('.relay').textContent=current.relay?'Erawan relay':'Erawan';
+}
+function renderReview(){const isReview=kind()==='review';$('.review').hidden=!isReview;if(!isReview)return;
+ $('#review-text').textContent=current.stages[index].caption;
+ let fields='';if(current.resolution)fields='<label>Fresh destination filename<input id="filename" maxlength="80" value="'+esc(resolution)+'"></label>';
+ if(current.family==='duplicates')fields='<label>Keep this copy<select id="keeper">'+current.source.map((f,i)=>`<option value="${i}" ${keeper===i?'selected':''}>${esc(f.name)}</option>`).join('')+'</select></label>';
+ if(current.redundancy)fields+='<label>Intent<select id="action"><option value="retain" '+(action==='retain'?'selected':'')+'>Retain both independent backups</option><option value="delete" '+(action==='delete'?'selected':'')+'>Review deletion of the extra copy</option></select></label>';
+ $('.review-fields').innerHTML=fields;$('#review-error').textContent='';
+ if($('#filename'))$('#filename').addEventListener('input',e=>resolution=e.target.value);
+ if($('#keeper'))$('#keeper').addEventListener('change',e=>{keeper=Number(e.target.value);renderFiles();});
+ if($('#action'))$('#action').addEventListener('change',e=>{action=e.target.value;renderFiles();});
+}
+function render(full=false){
+ const k=kind(),key=current.id+'-'+index;
+ if(full||key!==renderKey){
+  $('#title').textContent=current.id+' · '+current.title;$('#source-title').textContent=current.left;$('#dest-title').textContent=current.right;$('#notes').textContent=current.note;
+  $('.steps').innerHTML=current.stages.map((s,i)=>`<li class="${i===index?'current':i<index?'past':''}" ${i===index?'aria-current="step"':''}>${i+1} · ${esc(s.label)}</li>`).join('');
+  $('#stage-title').textContent=current.stages[index].label;$('#caption').textContent=current.stages[index].caption;renderReview();renderKey=key;
+ }
+ if(k==='waiting'){const mins=21*60+55+Math.floor(fraction()*5);$('#caption').textContent=`Simulated ${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')} · window opens at 22:00. Five minutes are compressed into this short scene.`;}
+ if(k==='dryrun')$('#caption').textContent=action==='retain'?'Dry run: retain both independent copies; no changes requested.':action==='link'?'Dry run: retain both paths; link the eligible extra file to the keeper; linked files will be read-only.':`Dry run: retain ${current.source[keeper].name}; remove ${current.source.length-1} explicitly reviewed extra copy/copies.`;
+ if(k==='apply'&&current.family==='duplicates')$('#caption').textContent=action==='retain'?'No change is applied. The reviewed intention is to keep both backups.':action==='link'?'The eligible extra path changes to the keeper inode. Both names remain; the shared content becomes read-only.':'Only the explicitly reviewed extra paths are removed in the simulation.';
+ $('#decision').textContent=approved?'Approved inside this demo: '+(current.resolution?resolution:current.family==='duplicates'?action+' · keeper '+current.source[keeper].name:'the displayed selection and options'):'';
+ $('.outcome').hidden=k!=='done';$('#play').disabled=reduced.matches||k==='review'||k==='done';$('#play').textContent=playing?'Pause':reduced.matches?'Step-only mode':'Play simulation';$('#next').disabled=k==='review'||k==='done';$('#seek').disabled=!duration()||reduced.matches;$('#seek').value=Math.round(fraction()*100);
+ document.body.classList.toggle('playing',playing);document.body.classList.toggle('copying',k==='copy');document.body.classList.toggle('reduced',reduced.matches);
+ renderFiles();
+}
+function pause(message){playing=false;cancelAnimationFrame(raf);raf=0;render();if(message)say(message);}
+function advance(){
+ if(kind()==='review'&&!approved)return false;
+ if(index>=current.stages.length-1){pause('Simulation complete. Restart to replay.');return false;}
+ index++;elapsed=0;render(true);
+ if(kind()==='review'){pause('Review required. Make the decision, then use Approve in demo.');return false;}
+ if(kind()==='done'){pause('Simulation complete. Inspect the outcome or restart.');return false;}
+ return true;
+}
+function tick(now){if(!playing)return;const delta=lastTime?Math.min(now-lastTime,100):0;lastTime=now;elapsed+=delta;if(duration()&&elapsed>=duration()){elapsed=duration();render();if(!advance())return;}else render();raf=requestAnimationFrame(tick);}
+function play(){if(reduced.matches||kind()==='review'||kind()==='done')return;playing=true;lastTime=0;render();say('Playing a fictional, compressed-time simulation.');raf=requestAnimationFrame(tick);}
+function choose(id){pause();current=scenarios.find(s=>s.id===id)||scenarios[0];index=0;elapsed=0;approved=false;keeper=0;action=current.action||'copy';resolution='proposal-client-b.pdf';renderKey='';
+ $('.task-nav').innerHTML=Object.entries(families).map(([k,title])=>`<button data-family="${k}" aria-pressed="${current.family===k}">${title}</button>`).join('');
+ $('.scenario-nav').innerHTML=scenarios.filter(s=>s.family===current.family).map(s=>`<button data-id="${s.id}" aria-pressed="${s.id===current.id}">${s.id} · ${esc(s.title)}</button>`).join('');
+ $('.task-nav').querySelectorAll('button').forEach(b=>b.onclick=()=>choose(scenarios.find(s=>s.family===b.dataset.family).id));$('.scenario-nav').querySelectorAll('button').forEach(b=>b.onclick=()=>choose(b.dataset.id));
+ history.replaceState(null,'','#'+current.id);render(true);say(reduced.matches?'Reduced motion: use Next stage and Approve for discrete states.':'Ready. Play or inspect one stage at a time.');
+}
+$('#play').onclick=()=>playing?pause('Paused. Progress and file motion are frozen.'):play();$('#next').onclick=()=>{pause();advance();if(kind()!=='review'&&kind()!=='done')say('Stepped to '+current.stages[index].label+'.');};$('#restart').onclick=()=>choose(current.id);
+$('#seek').oninput=e=>{const position=Number(e.target.value);pause();elapsed=duration()*position/100;render();say('Paused at the selected point in this stage.');};
+$('#approve').onclick=()=>{
+ if(current.resolution){resolution=resolution.trim();if(!resolution||resolution==='.'||resolution==='..'||/[\\/\x00-\x1f]/.test(resolution)||current.dest.some(f=>f.name===resolution)){$('#review-error').textContent='Choose a fresh filename that differs from the existing KEEP file.';return;}}
+ approved=true;advance();if(reduced.matches){say('Approved inside demo. Use Next stage to inspect the result.');$('#next').focus();}else{play();$('#play').focus();}
+};
+reduced.addEventListener('change',()=>{pause(reduced.matches?'Reduced motion enabled. Use discrete steps.':'Motion available. Press Play when ready.');render();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause('Paused while the tab was hidden. Press Play to continue.');});
+addEventListener('hashchange',()=>choose(location.hash.slice(1)));choose(location.hash.slice(1));
+</script></body></html>

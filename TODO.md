@@ -27,6 +27,10 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
+- [ ] **Create Erawan’s logo, icon, mascot, and graphics.**
+- [ ] **Make the Erawan repository public.**
+- [ ] **Add Erawan to biohack.net.**
+
 - [verify T3] **Make an own Google API client the expected Drive route** — implemented and merged: `erawan drive configure` asks for (or reuses) your own client, `--shared-client` opts out, `--reconnect` switches an existing remote, and shared-client remotes get a warning. Offline steps 1–6 pass; steps 7–9 need a real Google sign-in with an own client. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
@@ -42,6 +46,8 @@ condition that would unpark it. A parked bullet may keep its tier (`- [T3] …`)
 ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
+
+- [x] **Publish Erawan on indri.studio**, with its landing page and background selector. [Live page](https://indri.studio/apps/erawan/) · [Plan](docs/plans/2026-11-12-erawan-landing-page.md).
 
 - ✅ 2026-11-12 — [drive-source] Google Drive as a read-only backup source, verified on a real Drive. See [plan](docs/plans/2026-11-12-google-drive-source.md).
 - ✅ 2026-11-12 — [drive-secrets] `erawan drive configure` keeps the client secret and token out of rclone's arguments. See [plan](docs/plans/2026-11-12-google-drive-source.md).
