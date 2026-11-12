@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<!-- Plan mockup: wizard destination step with Google Drive. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — wizard: Google Drive destination</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #0d1117; color: #e6edf3;
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; height: 48px;
+    padding: 0 20px; border-bottom: 1px solid #30363d; background: #161b22;
+  }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .tag {
+    margin-left: auto; font: 600 11px ui-monospace, Menlo, monospace;
+    color: #9198a1; border: 1px solid #30363d; border-radius: 10px; padding: 2px 8px;
+  }
+  main {
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 12px; padding: 12px; height: 852px;
+  }
+  .term {
+    border: 1px solid #30363d; border-radius: 8px; background: #010409;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .term h2 {
+    margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    background: #161b22; border-bottom: 1px solid #30363d; color: #9198a1;
+  }
+  .term h2 b { color: #e6edf3; }
+  pre {
+    margin: 0; padding: 10px 12px; flex: 1; overflow: hidden;
+    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre;
+  }
+  .g { color: #3fb950; } .w { color: #d29922; } .r { color: #f85149; }
+  .d { color: #8b949e; } .c { color: #58a6ff; } .n { background: #1f6feb33; color: #a5d6ff; }
+  .sel { color: #e3b341; font-weight: 700; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>erawan wizard · step 1–2/7 · Destination — Google Drive route</h1>
+    <span class="tag">MOCKUP — NOT SHIPPED · new lines highlighted</span>
+  </header>
+  <main>
+    <div class="term">
+      <h2><b>A · Empty:</b> no writable Drive remote yet</h2>
+<pre>🧙 Erawan wizard · 1/7 · Choose destination
+<span class="d">Use ↑/↓ or j/k to choose; Enter confirms. q quits.</span>
+
+    Cloudflare R2
+    AWS S3
+<span class="sel">  ❯ <span class="n">Google Drive</span></span>
+    Existing rclone remote (SFTP, SMB, WebDAV, FTP, …)
+    Mounted local drive or card
+
+<span class="n">  No Google Drive remote that can write is configured.</span>
+<span class="n">  The new remote asks Google for access only to files Erawan</span>
+<span class="n">  creates (scope drive.file). It cannot see or change anything</span>
+<span class="n">  else in the Drive.</span>
+
+<span class="n">  Remote name [gdrive-backup]: </span>
+<span class="n">  Own Google API client ID (Enter to use rclone's shared one): </span>
+<span class="n">  Open a browser on this machine to sign in? [yes]: </span></pre>
+    </div>
+    <div class="term">
+      <h2><b>B · Loaded:</b> remote ready, folder named, space checked</h2>
+<pre>🧙 Erawan wizard · 2/7 · Google Drive destination
+
+<span class="n">  Google Drive remotes that can write: gdrive-backup (app files only)</span>
+  Configured remote [gdrive-backup]:
+  Dedicated directory below remote root [backup-2026-11-12]: photos-2026
+<span class="g">  ✓ Destination: gdrive-backup:photos-2026</span>
+<span class="n"><span class="g">  ✓ Access is limited to files Erawan creates (drive.file).</span></span>
+<span class="n"><span class="g">  ✓ Folder does not exist yet; the first run creates it and binds</span></span>
+<span class="n"><span class="g">    the job to its Drive folder ID.</span></span>
+<span class="n"><span class="g">  ✓ Free space 1.42 TiB of 2.00 TiB; this job needs about 38.6 GiB.</span></span>
+<span class="n"><span class="d">  Defaults for Google Drive:</span></span>
+<span class="n"><span class="d">    4 transfers, 8 checkers   (Drive limits file creation rate)</span></span>
+<span class="n"><span class="d">    verify by checksum        (Drive stores MD5; nothing is re-downloaded)</span></span>
+<span class="n"><span class="d">    deletions go to Drive trash, kept 30 days, counted against quota</span></span>
+<span class="n"><span class="d">  Google limits uploads to about 750 GB a day; the runner waits and</span></span>
+<span class="n"><span class="d">  resumes if that limit is reached.</span></span></pre>
+    </div>
+    <div class="term">
+      <h2><b>C · Warning:</b> full-access remote, or not enough space</h2>
+<pre>🧙 Erawan wizard · 2/7 · Google Drive destination
+
+  Configured remote [gdrive-backup]: old-drive
+<span class="n"><span class="w">  ⚠ old-drive is authorized with scope "drive": it can read, change</span></span>
+<span class="n"><span class="w">    and delete every file in this Google account.</span></span>
+<span class="n">    A remote limited to Erawan's own files is safer:</span>
+<span class="n"><span class="c">      erawan drive configure --name gdrive-backup --access app-files</span></span>
+<span class="n">  Continue with old-drive anyway? [no]: yes</span>
+  Dedicated directory below remote root [backup-2026-11-12]: Archive
+<span class="g">  ✓ Destination: old-drive:Archive</span>
+<span class="n"><span class="w">  ⚠ old-drive:Archive already holds 212 files Erawan did not create.</span></span>
+<span class="n"><span class="w">    Exclusion pruning only removes catalog paths, but choose an empty</span></span>
+<span class="n"><span class="w">    folder to keep the backup separate.</span></span>
+<span class="n"><span class="r">  ✗ Free space 12.1 GiB of 15.0 GiB; this job needs about 38.6 GiB.</span></span>
+<span class="n">    Exclude files, free space in Drive (the trash counts), or choose</span>
+<span class="n">    another destination.</span></pre>
+    </div>
+    <div class="term">
+      <h2><b>D · Error:</b> read-only remote chosen · folder not visible to the token</h2>
+<pre>$ erawan backup plan /data/photos gdrive:photos-2026
+<span class="n"><span class="r">✗ gdrive is read-only (scope drive.readonly) and cannot be a destination.</span></span>
+<span class="n">  Create a separate remote that can write:</span>
+<span class="n"><span class="c">    erawan drive configure --name gdrive-backup --access app-files</span></span>
+
+$ erawan backup plan /data/photos gdrive-backup:Old/photos
+<span class="n"><span class="r">✗ gdrive-backup cannot see the folder "Old".</span></span>
+<span class="n">  This remote only reaches files Erawan created (drive.file), and</span>
+<span class="n">  "Old" was made by something else. Name a new folder, or use a</span>
+<span class="n">  full-access remote.</span>
+
+$ erawan drive configure --name gdrive-backup --access app-files \
+    --root-folder-id 1aBcD…x9Z
+<span class="n"><span class="r">✗ --root-folder-id cannot be combined with --access app-files:</span></span>
+<span class="n"><span class="r">  the token would not be allowed to open a folder it did not create.</span></span></pre>
+    </div>
+  </main>
+</body>
+</html>

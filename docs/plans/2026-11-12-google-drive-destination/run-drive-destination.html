@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<!-- Plan mockup: plan/run/status output for a Google Drive destination. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — backup plan, run and status: Google Drive destination</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #0d1117; color: #e6edf3;
+    font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; height: 48px;
+    padding: 0 20px; border-bottom: 1px solid #30363d; background: #161b22;
+  }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .tag {
+    margin-left: auto; font: 600 11px ui-monospace, Menlo, monospace;
+    color: #9198a1; border: 1px solid #30363d; border-radius: 10px; padding: 2px 8px;
+  }
+  main {
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 12px; padding: 12px; height: 852px;
+  }
+  .term {
+    border: 1px solid #30363d; border-radius: 8px; background: #010409;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .term.narrow { width: 610px; }
+  .term h2 {
+    margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    background: #161b22; border-bottom: 1px solid #30363d; color: #9198a1;
+  }
+  .term h2 b { color: #e6edf3; }
+  pre {
+    margin: 0; padding: 10px 12px; flex: 1; overflow: hidden;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre;
+  }
+  .g { color: #3fb950; } .w { color: #d29922; } .r { color: #f85149; }
+  .d { color: #8b949e; } .c { color: #58a6ff; } .n { background: #1f6feb33; color: #a5d6ff; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>erawan backup plan / run / status — Google Drive destination</h1>
+    <span class="tag">MOCKUP — NOT SHIPPED · new lines highlighted</span>
+  </header>
+  <main>
+    <div class="term">
+      <h2><b>A · Loaded:</b> plan for a new job</h2>
+<pre>$ erawan backup plan /data/photos gdrive-backup:photos-2026
+<span class="n"><span class="d">Destination: gdrive-backup:photos-2026 (Google Drive, app files only)</span></span>
+COPY_OR_SKIP                  4,812 files   38.6 GiB
+SKIP_SOURCE                       4 files   1.2 MiB
+VERIFY                        4,812 files   38.6 GiB   <span class="n">checksum (MD5 from Drive)</span>
+<span class="n">Drive free space              1.42 TiB of 2.00 TiB · enough for this job</span>
+<span class="n">Daily upload limit            about 750 GB · this job fits in one day</span>
+<span class="n">Deletions                     to Drive trash, kept 30 days, count against quota</span>
+<span class="n">Parallelism                   4 transfers, 8 checkers</span>
+<span class="n"><span class="w">⚠ Fidelity: Drive keeps content and modification time only. Mode, owner,</span></span>
+<span class="n"><span class="w">  xattrs, ACLs and hard links are not stored; symlinks become .rclonelink</span></span>
+<span class="n"><span class="w">  files. The run pauses for review unless --accept-fidelity-loss is given.</span></span>
+<span class="d">size	action	path	reason</span>
+2097152	COPY_OR_SKIP	trip/video.mov	remote equality unknown</pre>
+    </div>
+    <div class="term">
+      <h2><b>B · Waiting:</b> Google's daily upload limit reached mid-run</h2>
+<pre>$ erawan backup status --job archive
+Eligible paths  █████████████████░░░░░░░░░░░░░  58.2%  71,204/122,340
+Eligible bytes  ██████████████░░░░░░░░░░░░░░░░  47.9%  748.3 GiB/1.53 TiB
+<span class="n"><span class="w">Phase: waiting_for_upload_limit</span></span>
+<span class="n"><span class="w">  Google refused more uploads today (daily limit, about 750 GB).</span></span>
+<span class="n">  Next attempt  2026-11-13 03:10 local · 2026-11-12T20:10:00Z  (try 2, 2 h apart)</span>
+<span class="n">  Nothing is lost: finished files are not sent again.</span>
+<span class="n"><span class="d">  To stay under the limit by design: --daily-cap 700GiB (one file at a time)</span></span>
+
+<span class="d">2026-11-12T17:09:41Z Copy stopped: Drive upload limit (rclone fatal error)</span>
+<span class="n"><span class="d">2026-11-12T17:09:41Z Waiting 1 h before the next attempt</span></span>
+<span class="n"><span class="d">2026-11-12T18:09:42Z Attempt 1: limit still in force; waiting 2 h</span></span></pre>
+    </div>
+    <div class="term">
+      <h2><b>C · Paused:</b> duplicate names found in the destination · not enough space</h2>
+<pre>$ erawan backup run --job photos-2026; echo "rc=$?"
+<span class="n"><span class="r">✗ Paused: 3 names occur more than once under gdrive-backup:photos-2026.</span></span>
+<span class="n">  Drive allows this; copy, prune and verify cannot tell the copies apart.</span>
+<span class="n">  Review:  <span class="c">erawan backup duplicates --job photos-2026</span></span>
+rc=3
+
+$ erawan backup duplicates --job photos-2026
+<span class="n">trip/IMG_0001.jpg     2 copies   identical (same MD5)      keep 1, trash 1</span>
+<span class="n">trip/IMG_0002.jpg     2 copies   identical (same MD5)      keep 1, trash 1</span>
+<span class="n"><span class="w">trip/notes.txt        2 copies   different content         needs --keep newest|oldest</span></span>
+<span class="n">Preview only. Add --cleanup --apply to trash 2 identical copies.</span>
+
+$ erawan backup plan /data/video gdrive-backup:video
+<span class="n"><span class="r">✗ Drive free space 12.1 GiB of 15.0 GiB; this job needs about 212.4 GiB.</span></span>
+<span class="n">  The Drive trash counts against quota. Pass --accept-low-space to run</span>
+<span class="n">  anyway; the copy stops when Drive is full.</span></pre>
+    </div>
+    <div class="term narrow">
+      <h2><b>D · Narrow (80 columns):</b> watch, and a resume against the wrong folder</h2>
+<pre>Eligible paths  ████████████░░░░░░░░  61.3%  2,950/4,812
+Eligible bytes  ██████████░░░░░░░░░░  52.0%  20.1 GiB/38.6 GiB
+Phase: Copying batch 3 of 5
+╭─ 📁 SOURCE  /data/photos
+│  ╰─ Selected source paths ready
+│       ╰──────────────→  COPY
+╰─ <span class="n">☁ DEST    gdrive-backup:photos-2026 · Google Drive</span>
+   ╰─ ↑ trip/video-014.mov  1.2 GiB  41%
+<span class="n">Uploaded today 20.1 GiB · Drive free 1.40 TiB</span>
+<span class="n">Excluded copies: 7 moved to Drive trash</span>
+
+$ erawan backup run --job photos-2026
+<span class="n"><span class="r">✗ Destination Drive folder changed; this state</span></span>
+<span class="n"><span class="r">  directory belongs to a different backup job.</span></span>
+<span class="n">  Saved folder ID   4mNoP…q8R</span>
+<span class="n">  Current folder ID 9tUvW…c3D</span>
+<span class="n">  The folder was deleted and recreated, or the</span>
+<span class="n">  remote now signs in to another account.</span></pre>
+    </div>
+  </main>
+</body>
+</html>

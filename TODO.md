@@ -28,6 +28,7 @@ Check conformance with `task todo:lint`.
 ## Open
 
 - [wip T4] **Google Drive as a backup source** <!-- agent:a0e0f39251a76920d --> — bind the Drive folder, report Google documents and duplicate names without copying them, skip shortcuts, add `erawan drive configure` (read-only) and a wizard route. T4: the first step measures rclone's Drive behaviour and its results can change the design. Dispatched to Sonnet @ high on 2026‑11‑12 at Will's request, for Phases 1 to 3 on the plan's unmeasured rclone assumptions; Phase 0 still needs a browser sign‑in. [plan](docs/plans/2026-11-12-google-drive-source.md)
+- [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch
 
@@ -51,7 +52,6 @@ _`- [x] YYYY-MM-DD — [slug] what was done (~130 chars). See [plan](path).`_
 _Auto-added from plan "Out of scope"/"Deferred" sections at commit time. Triage each into M1/M2/etc. and delete it here — it will not come back._
 
 <!-- BEGIN auto-captured-deferrals (managed by audit-plan-deferrals.sh — triage these into the curated sections above; the fingerprint ledger means a deleted item is NOT re-added) -->
-- [ ] **(triage)** **Drive as a destination.** Writing needs a writable scope, upload quota handling and duplicate-safe uploads; a separate plan. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:00c0b12bd7072da8 -->
 - [ ] **(triage)** **"Shared with me" as a source.** `--drive-shared-with-me` changes the remote's root and has no stable folder ID to bind. Add a shortcut-free copy into My Drive, or use a shared drive. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:2fe3e0682b1459c3 -->
 - [ ] **(triage)** **Following shortcuts on request.** Needs a rule for targets outside the chosen folder and for double counting. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:c594c933006314d4 -->
 - [ ] **(triage)** **A smarter `--verify-mode auto` for Drive.** Choosing `hash` automatically needs a per-destination table of shared checksum types; `content` stays the default. — _from [2026-11-12-google-drive-source.md](docs/plans/2026-11-12-google-drive-source.md)_  <!-- fp:9c26fa50d9dfec74 -->
