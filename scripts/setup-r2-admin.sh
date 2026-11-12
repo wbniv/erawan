@@ -9,11 +9,11 @@ set -euo pipefail
 # Safe to re-run: a remote that already lists buckets is left alone.
 #
 # Usage:
-#   task r2:admin                       # interactive; two hidden key prompts
-#   task r2:admin -- --force            # reconfigure even if r2-admin already works
-#   task r2:admin -- --yes              # skip the confirm gate (keys still prompted)
-#   task r2:admin -- --bucket NAME      # bucket used for the access check
-#   task r2:admin -- --remote NAME      # rclone remote to write (default: r2-admin)
+#   bash scripts/setup-r2-admin.sh                   # interactive; two hidden key prompts
+#   bash scripts/setup-r2-admin.sh --force           # reconfigure even if r2-admin already works
+#   bash scripts/setup-r2-admin.sh --yes             # skip the confirm gate (keys still prompted)
+#   bash scripts/setup-r2-admin.sh --bucket NAME     # bucket used for the access check
+#   bash scripts/setup-r2-admin.sh --remote NAME     # rclone remote to write (default: r2-admin)
 #
 # Env var overrides (skip the matching prompt or flag; useful for re-runs):
 #   R2_BUCKET                           bucket for the access check (or --bucket)

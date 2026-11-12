@@ -62,7 +62,7 @@ class SetupR2AdminTests(unittest.TestCase):
                                 text=True, timeout=20)
         self.assertEqual(result.returncode, 0)
         self.assertIn('Usage:', result.stdout)
-        self.assertIn('task r2:admin', result.stdout)
+        self.assertIn('bash scripts/setup-r2-admin.sh', result.stdout)
 
     def test_existing_admin_remote_is_left_alone(self):
         result, root, _ = self.run_script(configured=True)

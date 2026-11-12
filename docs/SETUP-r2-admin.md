@@ -1,6 +1,6 @@
 # Set up the r2-admin remote
 
-**Run `task r2:admin`.** This page is the fallback and the reference for what that command does and why.
+**Run `bash scripts/setup-r2-admin.sh`.** This page is the fallback and the reference for what that command does and why.
 
 Erawan's normal R2 remote uses a bucket-scoped Object Read & Write token. That token cannot list buckets or edit bucket settings (Cloudflare answers `403 AccessDenied`), so checking versioning and lifecycle rules needs a second, account-wide remote, `r2-admin`. Keep it only as long as the check takes.
 
@@ -21,7 +21,7 @@ If you close the page before copying the secret, create the token again.
 
 ## 2. Configure the remote
 
-`task r2:admin` prints these steps, shows the remote it will write, and asks before writing anything:
+`bash scripts/setup-r2-admin.sh` prints these steps, shows the remote it will write, and asks before writing anything:
 
 - Skips itself when `r2-admin` already exists and can list buckets. `--force` redoes it.
 - Reads the account ID from the endpoint of the existing `r2` remote (or `CLOUDFLARE_ACCOUNT_ID`).
