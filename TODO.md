@@ -27,7 +27,7 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
-- [ ] **Create Erawan’s logo, icon, mascot, and graphics.**
+- [T5] **Create Erawan’s logo, icon, mascot, and graphics** — five marks and three mascot sketches are drawn; waiting for Will to pick a mark, a mascot and one of the 13 backgrounds (12 patterns + None). T5: the pick is Will's. [plan](docs/plans/2026-11-13-erawan-identity.md)
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 
