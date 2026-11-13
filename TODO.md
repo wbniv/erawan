@@ -31,7 +31,7 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 
-- [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Offline tests pass; disposable-account write measurements and OAuth consent remain pending. [plan](docs/plans/2026-11-12-google-drive-destination.md)
+- [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Live steps 3–12 pass on an app-files remote (2026‑11‑13). Left: step 13 (wizard, needs Will), W‑9 revision quota unmeasured (step 5), step 14 needs step 11 to bypass trash. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch
 
@@ -73,5 +73,6 @@ _Auto-added from plan "Out of scope"/"Deferred" sections at commit time. Triage 
 - [ ] **(triage)** **Conditional writes and version-bound deletes on Drive for `directories consolidate`.** Those exist only for S3 and R2. — _from [2026-11-12-google-drive-destination.md](docs/plans/2026-11-12-google-drive-destination.md)_  <!-- fp:1b817bf182ad3838 -->
 - [ ] **(triage)** **A service account or workspace-wide delegation.** Sign-in is one person's OAuth token. — _from [2026-11-12-google-drive-destination.md](docs/plans/2026-11-12-google-drive-destination.md)_  <!-- fp:b200181d12e5ae12 -->
 - [ ] **(triage)** **Raising the upload limit by rotating accounts or tokens.** Not supported and not planned. — _from [2026-11-12-google-drive-destination.md](docs/plans/2026-11-12-google-drive-destination.md)_  <!-- fp:b251e230f8443d88 -->
-- [verify] **2026-11-12-google-drive-destination** — Verification section present but no PASS recorded — run + record the steps. _from [2026-11-12-google-drive-destination.md](docs/plans/2026-11-12-google-drive-destination.md)_  <!-- fp:86ea43813c6d0b9f -->
+- [verify] **2026-11-12-google-drive-destination** — Live steps recorded 2026‑11‑13; steps 5 (W‑9), 13 and 14 are not PASS as written. _from [2026-11-12-google-drive-destination.md](docs/plans/2026-11-12-google-drive-destination.md)_  <!-- fp:86ea43813c6d0b9f -->
+- [verify] **2026-11-13-erawan-simulation-refactor** — Verification section present but no PASS recorded — run + record the steps. _from [2026-11-13-erawan-simulation-refactor.md](docs/plans/2026-11-13-erawan-simulation-refactor.md)_  <!-- fp:0022e01cf36987ea -->
 <!-- END auto-captured-deferrals -->

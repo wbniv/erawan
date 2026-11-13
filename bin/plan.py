@@ -565,7 +565,8 @@ def main():
         transfers, checkers = BACKUP.transfer_parallelism(destination, window_options.get('transfers'),
                                                          window_options.get('checkers'))
         print(f'DRIVE_DEFAULTS\t{transfers} transfers, {checkers} checkers; folder ID bound on first run', file=sys.stderr)
-        print(f'DRIVE_UPLOAD_LIMIT\tapproximately 750 GiB/day; at least {max(1, math.ceil(required / (750 * 1024**3)))} days at that ceiling. '
+        days = max(1, math.ceil(required / (750 * 1024**3)))
+        print(f'DRIVE_UPLOAD_LIMIT\tapproximately 750 GiB/day; at least {days} {"day" if days == 1 else "days"} at that ceiling. '
               'Use --daily-cap to budget; uploads wait with 1, 2, 4, 6 hour retry backoff.', file=sys.stderr)
         print('DRIVE_FIDELITY\tRun pauses for restore review unless --accept-fidelity-loss is given. '
               'Trash and retained revisions can consume storage.', file=sys.stderr)

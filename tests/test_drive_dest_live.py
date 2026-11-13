@@ -66,14 +66,26 @@ def test_write_bind_overwrite_move_checksum_and_quota(fixture):
     print('W-2/W-7: recreated folder has a different ID; fixture purge bypasses trash')
 
 
+def add_same_name(file, destination, name):
+    """Add one more Drive file called NAME, beside any that already exist.
+
+    Measured with rclone 1.75.1 on 2026-11-13: an upload, a server-side copy and
+    `backend copyid` each replace an existing file of the same name, with or without
+    --no-check-dest. Only a server-side move with --no-check-dest leaves both.
+    """
+    staged = destination + '/stage-' + uuid.uuid4().hex + '/' + name
+    drive_dest.run('copyto', str(file), staged)
+    drive_dest.run('moveto', staged, destination + '/' + name, '--no-check-dest')
+
+
 def test_duplicates_skip_preserves_different_content(fixture):
     destination, local = fixture
     file = local / 'same.txt'
     file.write_text('identical fixture\n')
     for _ in range(2):
-        drive_dest.run('copyto', str(file), destination + '/same.txt', '--no-check-dest')
+        add_same_name(file, destination, 'same.txt')
     file.write_text('different fixture\n')
-    drive_dest.run('copyto', str(file), destination + '/same.txt', '--no-check-dest')
+    add_same_name(file, destination, 'same.txt')
     assert len(drive_dest.duplicates(drive_dest.inventory(destination))['same.txt']) == 3
     drive_dest.run('dedupe', '--dedupe-mode', 'skip', '--drive-use-trash=true', destination)
     assert len(drive_dest.duplicates(drive_dest.inventory(destination))['same.txt']) == 2
