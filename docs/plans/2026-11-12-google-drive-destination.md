@@ -421,6 +421,23 @@ PASS — offline tests include actual local-rclone transfer and checksum verific
 
     **FAIL as written, then cleaned.** The purge left nothing live, but the trash still held 7 entries: the folder that step 11 purged with rclone's default (to trash), with the files trashed in steps 8 and 10, and the empty staging folder from step 9. All were this verification's own; they were deleted permanently by name, and the remote now lists nothing live or trashed. The step's expectation holds only if step 11 purges with `--drive-use-trash=false`.
 
+    Rerun the same day with a fresh job (`drive-dest-check2`) and step 11's purge given `--drive-use-trash=false`:
+
+    ```text
+    [2026-11-13 18:34:02 +07] Copy and exclusion pruning complete; verification passed by available hashes and sizes
+    rc=0
+    (rclone purge --drive-use-trash=false, rclone mkdir, rerun)
+    erawan backup run: error: Destination Drive folder changed: saved 1cw1xkNJGFFA4ukMgVGS1o1qaeVowLYOx; current 105t5ewvvrnY8ftOOhYCT2Dt_RdPxQRaY
+    rc=2
+    files after: 0
+    $ rclone purge --drive-use-trash=false gdrive-backup:erawan-dest-check
+    rc=0
+    trashed: 0
+    live: 0
+    ```
+
+    **PASS** on the rerun, with that one change to step 11's command.
+
 ### Additional CLI and regression checks (2026‑11‑13)
 
 ```text
