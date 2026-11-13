@@ -2,14 +2,16 @@
 """Configure a read-only rclone remote for a Google Drive backup source.
 
 The remote signs in with your own Google API client: rclone's shared client
-stops working during 2026 and is heavily rate-limited. Without --client-id the
-command offers to reuse the client of another Drive remote, or explains how to
-create one and prompts for it. --shared-client opts out explicitly.
+stops working during 2026 and is heavily rate-limited. Without --client-file or
+--client-id the command offers to reuse the client of another Drive remote, or
+explains how to create one and prompts for it. --shared-client opts out
+explicitly.
 """
 
 import argparse
 import configparser
 import getpass
+import json
 import json
 import os
 from pathlib import Path
@@ -79,7 +81,9 @@ def steps(scope=SCOPE, shared_allowed=True):
         '     Leave "Use this client for an AI-powered agent" unticked and click',
         '     "Create". Google notes that a new client can take 5 minutes to a few',
         '     hours to take effect; if sign-in is refused straight away, try later.',
-        '  7. Copy the Client ID and Client secret it shows into the prompts below.',
+        '  7. Click "Download JSON" and keep that file: Google shows the client',
+        '     secret only this once. At the prompt below, give the path of the file,',
+        '     or paste the Client ID and then the Client secret instead.',
         'During sign-in Google warns that it has not verified this app. That is expected',
         'for a personal client: choose "Advanced", then "Go to Erawan backup (unsafe)".',
     ]
@@ -199,6 +203,23 @@ def read_secret():
     return secret
 
 
+def load_client_file(path):
+    """(client ID, client secret) from the JSON file the Google console downloads."""
+    path = Path(path).expanduser()
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'Cannot read a Google API client from {path}: {error}')
+    entry = data.get('installed') or data.get('web') if isinstance(data, dict) else None
+    client_id = (entry or {}).get('client_id', '')
+    secret = (entry or {}).get('client_secret', '')
+    if not (isinstance(client_id, str) and client_id.strip()
+            and isinstance(secret, str) and secret.strip()):
+        raise SystemExit(f'{path} is not a Google API client file: it holds no client_id '
+                         'and client_secret (use "Download JSON" on the client)')
+    return client_id.strip(), secret.strip()
+
+
 def ask_client(config, exclude, scope=SCOPE, shared_allowed=True):
     """(client ID, client secret) from another remote or the terminal; never printed."""
     for line in WHY_OWN_CLIENT:
@@ -209,10 +230,15 @@ def ask_client(config, exclude, scope=SCOPE, shared_allowed=True):
         return found[1], found[2]
     for line in steps(scope, shared_allowed):
         print(line)
-    client_id = input('Google API client ID: ').strip()
-    if not client_id or any(char.isspace() for char in client_id):
+    # A path dragged into a terminal arrives quoted.
+    answer = input('Downloaded client JSON file, or Google API client ID: ').strip().strip('\'"')
+    if answer.lower().endswith('.json') or (answer and Path(answer).expanduser().is_file()):
+        client_id, secret = load_client_file(answer)
+        print(f'  ✓ Read the Google API client from {answer}.')
+        return client_id, secret
+    if not answer or any(char.isspace() for char in answer):
         raise SystemExit('A Google API client ID is required')
-    return client_id, read_secret()
+    return answer, read_secret()
 
 
 def main():
@@ -239,6 +265,9 @@ def configure():
                         help='your own Google API client ID; the client secret is prompted '
                              'for with hidden input (default: reuse another Drive remote\'s '
                              'client, or prompt for one)')
+    client.add_argument('--client-file', metavar='PATH',
+                        help='the JSON file the Google console offers as "Download JSON" for '
+                             'your client; nothing is prompted for')
     client.add_argument('--shared-client', action='store_true',
                         help='use rclone\'s shared client ID, which stops working during 2026 '
                              'and is heavily rate-limited')
@@ -286,7 +315,9 @@ def configure():
             section['root_folder_id'] = args.root_folder_id
         scope = SCOPE
 
-    if args.client_id:
+    if args.client_file:
+        client_id, secret = load_client_file(args.client_file)
+    elif args.client_id:
         client_id, secret = args.client_id, read_secret()
     elif args.shared_client:
         client_id = secret = None
@@ -298,7 +329,8 @@ def configure():
     elif not sys.stdin.isatty():
         print('  ✗ Google Drive needs a Google API client, and there is no terminal to ask '
               'for one.', file=sys.stderr)
-        print(f'    Pass --client-id ID for your own client ({GUIDE}),', file=sys.stderr)
+        print(f'    Pass --client-file PATH or --client-id ID for your own client ({GUIDE}),',
+              file=sys.stderr)
         print('    or --shared-client for rclone\'s shared one, which stops working during '
               '2026.', file=sys.stderr)
         return 2
@@ -325,6 +357,8 @@ def configure():
     else:
         print('Opening a browser to sign in to Google ' +
               ('(read-only access)…' if scope == SCOPE else f'(scope {scope})…'))
+        print('When the browser page says "Success! All done. Please go back to rclone.",')
+        print('come back to this terminal: rclone is the tool Erawan signs in with.')
     sys.stdout.flush()
 
     # Sign in against a scratch config so a failed attempt leaves the real one untouched.

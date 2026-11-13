@@ -949,6 +949,7 @@ elif rest[0] == 'lsf':
                                           '--root-folder-id', 'FOLDER')
         self.assertEqual(code, 0, err)
         self.assertIn('Opening a browser to sign in to Google (read-only access)…', out)
+        self.assertIn('come back to this terminal: rclone is the tool Erawan signs in with', out)
         self.assertIn(f'Saved private rclone configuration to {self.config.resolve()}', out)
         self.assertIn('Drive listing works: gdrive: (read-only)', out)
         saved = self.config.read_text()
@@ -1039,7 +1040,7 @@ elif rest[0] == 'lsf':
         code, out, err = self.run_command('--name', 'gdrive')
         self.assertEqual(code, 2)
         self.assertIn('Google Drive needs a Google API client', err)
-        self.assertIn('--client-id ID', err)
+        self.assertIn('--client-file PATH or --client-id ID', err)
         self.assertIn('--shared-client', err)
         self.assertIn('https://rclone.org/drive/#making-your-own-client-id', err)
         self.assertFalse(self.log.exists())
@@ -1094,7 +1095,8 @@ elif rest[0] == 'lsf':
                      '"Publish app"', '"In production"', 'expires after 7 days',
                      '"Desktop app"', 'name "Erawan desktop"',
                      'https://console.cloud.google.com/auth/clients',
-                     'Client ID and Client secret', 'has not verified this app',
+                     'Click "Download JSON"', 'give the path of the file',
+                     'Client ID and then the Client secret', 'has not verified this app',
                      '--shared-client'):
             self.assertIn(step, out)
         self.assertNotIn('Reuse the Google API client', out)
@@ -1102,6 +1104,43 @@ elif rest[0] == 'lsf':
         self.assertIn('client_id = typed-client.apps.googleusercontent.com', saved)
         self.assertIn('client_secret = TOPSECRET', saved)
         self.secrets_absent(out, err, 'TOPSECRET', 'PRIVATE')
+
+    def client_json(self, body=None):
+        path = Path(self.directory.name) / 'client_secret_1234.json'
+        path.write_text(json.dumps(body if body is not None else {'installed': {
+            'client_id': 'file-client.apps.googleusercontent.com',
+            'client_secret': 'TOPSECRET', 'project_id': 'erawan-backup'}}))
+        return path
+
+    def test_the_downloaded_client_file_needs_no_prompt_or_terminal(self):
+        code, out, err = self.run_command('--name', 'gdrive', '--client-file',
+                                          str(self.client_json()))
+        self.assertEqual(code, 0, err)
+        saved = self.config.read_text()
+        self.assertIn('client_id = file-client.apps.googleusercontent.com', saved)
+        self.assertIn('client_secret = TOPSECRET', saved)
+        self.secrets_absent(out, err, 'TOPSECRET', 'PRIVATE')
+
+    def test_the_prompt_accepts_the_path_of_the_downloaded_file(self):
+        path = self.client_json()
+        code, out, err = self.run_command('--name', 'gdrive', terminal=True,
+                                          typed=[f"'{path}'"])
+        self.assertEqual(code, 0, err)
+        self.assertIn('Read the Google API client from', out)
+        self.assertIn('client_secret = TOPSECRET', self.config.read_text())
+        self.secrets_absent(out, err, 'TOPSECRET', 'PRIVATE')
+
+    def test_a_file_that_is_not_a_client_file_is_refused_and_changes_nothing(self):
+        for body in ({}, {'installed': {'client_id': 'only-an-id'}}, ['x']):
+            with self.subTest(body=body):
+                with self.assertRaisesRegex(SystemExit, 'not a Google API client file'):
+                    self.run_command('--name', 'gdrive', '--client-file',
+                                     str(self.client_json(body)))
+        with self.assertRaisesRegex(SystemExit, 'Cannot read a Google API client'):
+            self.run_command('--name', 'gdrive', '--client-file',
+                             str(Path(self.directory.name) / 'missing.json'))
+        self.assertFalse(self.log.exists())
+        self.assertFalse(self.config.exists())
 
     def test_an_empty_client_id_at_the_prompt_is_refused(self):
         with self.assertRaisesRegex(SystemExit, 'client ID is required'):
