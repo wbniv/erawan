@@ -31,7 +31,7 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 
-- [verify T3] **Make an own Google API client the expected Drive route** — implemented and merged: `erawan drive configure` asks for (or reuses) your own client, `--shared-client` opts out, `--reconnect` switches an existing remote, and shared-client remotes get a warning. Offline steps 1–6 pass; steps 7–9 need a real Google sign-in with an own client. [plan](docs/plans/2026-11-12-google-drive-source.md)
+- [verify T3] **Make an own Google API client the expected Drive route** — implemented and merged: `erawan drive configure` asks for (or reuses) your own client, `--shared-client` opts out, `--reconnect` switches an existing remote, and shared-client remotes get a warning. Steps 1–6 and 8 pass (step 8, the live `--reconnect` with an own client, on 2026-11-13). Left: step 7, `./bin/erawan drive configure --name erawan-test-own` to see the reuse offer against a real account; step 9 (7-day Testing expiry) is not practical to run. [plan](docs/plans/2026-11-12-google-drive-source.md)
 - [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch

@@ -596,13 +596,37 @@ flowchart TD
 
 7. With a real Google Cloud project: create an own client by following the printed steps, run `erawan drive configure --name erawan-test-own`, and check that `rclone config show erawan-test-own` has `client_id` and `client_secret` and that the remote lists.
 
-    **NOT RUN** (needs a real Google sign-in).
+    **NOT RUN as written** (2026‑11‑13). The own client was created by following the printed steps on a real Google Cloud project, and the sign-in with it is recorded under step 8, on the existing remote. A new remote `erawan-test-own` was not configured, so the "reuse the client of another remote" offer has not been seen against a real account.
 
 8. On a remote that still uses the shared client: `erawan drive configure --name NAME --reconnect`, accept the offered client, sign in, and check that the remote keeps its scope and settings and lists. Then confirm that the wizard and `erawan backup plan NAME:PATH DEST` no longer warn.
 
-    **NOT RUN** (needs a real Google sign-in).
+    Will ran `./bin/erawan drive configure --name erawan-test-drive --reconnect` on 2026‑11‑13 with a client created from the printed steps (no other remote had a client to offer, so the client was entered at the prompt). The browser ended on rclone's "Success! All done. Please go back to rclone." page. Checked afterwards, printing no secret:
+
+    ```
+    $ python3 (reads ~/.config/rclone/rclone.conf, section erawan-test-drive; booleans only)
+    mode 0o600
+    type drive | scope drive.readonly
+    own client_id set: True | ends with apps.googleusercontent.com: True
+    client_secret set: True
+    token present: True | refresh token present: True | expiry 2026-11-13T11:01:26.213554815+07:00
+    $ rclone lsf erawan-test-drive:erawan-fixture --files-only -R | wc -l
+    8
+    rc=0
+    $ python3 -c "import locations; print(locations.drive_shared_client('erawan-test-drive'), locations.drive_scope('erawan-test-drive'))"
+    drive_shared_client: False | scope: drive.readonly
+    $ ./bin/erawan backup plan --job erawan-fixture   (lines without a tab, cut to 110 columns)
+    rc=0
+    ⚠ content verification reads the source again: about 0.0 MiB more download from Drive. --verify-mode hash comp
+    Shortcuts are not followed. Trashed files are not listed.
+    Remote copy/skip equality and destination deletion are provisional until rclone checks them.
+    shared-client warning lines: 0
+    ```
+
+    **PASS** (2026‑11‑13) for the reconnect, the kept scope, the listing and the plan preview. Two parts were not exercised: the "accept the offered client" branch (covered offline by step 3 only), and the wizard, which was not rerun after the reconnect; it prints the same `locations.shared_client_lines` that is now empty for this remote.
+
+    The live console differed from the printed steps in several places; each was corrected in `steps()` and the user guide on 2026‑11‑13: the Internal audience choice, the greyed-out **Publish app** and the Branding fields with **Authorized domains**, the "requires verification" banner, the AI-agent tick box and activation delay on the client form, **Download JSON** (now accepted through `--client-file` and at the prompt), and rclone's "go back to rclone" page. The Branding page needs a public home page and privacy policy on a domain the user controls; Erawan's are [indri.studio/apps/erawan/](https://indri.studio/apps/erawan/) and its [privacy policy](https://indri.studio/apps/erawan/privacy/).
 
 9. Leave a new client's consent screen in **Testing** and check that the remote needs a new sign-in after 7 days.
 
-    **NOT RUN.** The caution rests on rclone's guide ("any grants will expire after a week"); a week-long live check is not practical here.
+    **NOT RUN.** The caution rests on rclone's guide ("any grants will expire after a week"); a week-long live check is not practical here. The client used in step 8 was published (**In production**) on 2026‑11‑13, so it does not exercise this case.
 
