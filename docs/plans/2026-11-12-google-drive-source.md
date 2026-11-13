@@ -598,7 +598,19 @@ flowchart TD
 
 7. With a real Google Cloud project: create an own client by following the printed steps, run `erawan drive configure --name erawan-test-own`, and check that `rclone config show erawan-test-own` has `client_id` and `client_secret` and that the remote lists.
 
-    **NOT RUN as written** (2026‑11‑13). The own client was created by following the printed steps on a real Google Cloud project, and the sign-in with it is recorded under step 8, on the existing remote. A new remote `erawan-test-own` was not configured, so the "reuse the client of another remote" offer has not been seen against a real account.
+    **PASS** (2026‑11‑13): real-account client reuse verified against clean commit `4318ac8ca18aea8e7fcc68d3bd671a6a36a51153`. Used an isolated mode-0600 config containing the existing `erawan-test-drive` client ID/secret, without copying its token. Added `--root-folder-id` for the existing `erawan-fixture` test folder so all listing stayed within test data. Will completed browser consent. No backup, upload, deletion, or real-user-file test was run.
+
+    ```text
+    $ ./bin/erawan drive configure --name erawan-test-own --config-file /tmp/erawan-client-reuse-state/rclone.conf --root-folder-id TEST_FIXTURE_ID
+    Observed: Reuse the Google API client from remote erawan-test-drive? [yes]
+    Answer: yes
+    Google authorization callback received.
+    Observed: Drive listing works: erawan-test-own: (read-only)
+    PASS: configure exited 0; reuse accepted; stored client ID and secret match; fresh access/refresh tokens present; read-only fixture scope; config mode 0600.
+    PASS: real-account fixture listing; file count: 8
+    ```
+
+    Credential presence and equality were checked in memory rather than printing `rclone config show`, which would expose credentials. Raw authentication output was not retained. The temporary config, tokens, test runner and clean checkout were removed after verification. The regular rclone config gained no test remote.
 
 8. On a remote that still uses the shared client: `erawan drive configure --name NAME --reconnect`, accept the offered client, sign in, and check that the remote keeps its scope and settings and lists. Then confirm that the wizard and `erawan backup plan NAME:PATH DEST` no longer warn.
 
