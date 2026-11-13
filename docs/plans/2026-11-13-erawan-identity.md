@@ -57,7 +57,7 @@ Open the [interactive sheet](2026-11-13-erawan-identity/identity-sheet.html). Ea
 | --- | --- | --- | --- | --- |
 | L1 Overlap | Three overlapping sources with a tick | Holds as a coloured blob | Silhouette loses the tick and the overlaps | Not an elephant; the name does the work |
 | L2 Progress E | The letter E, from the live UI | Legible | Holds | Reads as a generic "E"; no elephant, no tick |
-| L3 Face | Friendly elephant | Holds | Silhouette is a cloud with a trunk | Tusks read as brackets around the trunk; redraw |
+| L3 Face | Friendly elephant | Holds | Silhouette is a cloud with a trunk; the tusks drop out of the silhouette | Tusks redrawn as tapered crescents from the cheeks (they read as tusks at 32 px; at 16 px they are a speck) |
 | L4 Three heads | The myth | Muddy | Blob | Weakest at small sizes; needs a bolder redraw or a large-only role |
 | L5 Tusk check | Elephant + verification | Thin lines fade | Best: made for one colour | Lime tick nearly vanishes on cream at 16 and 32 px; needs a darker tick on light |
 

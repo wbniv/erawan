@@ -4,5 +4,5 @@
 <ellipse cx="50" cy="44" rx="25" ry="30" fill="#43b88c"/>
 <path d="M50 56v28q0 10-11 10" fill="none" stroke="#43b88c" stroke-width="13" stroke-linecap="round"/>
 <path d="M50 56v28q0 10-11 10" fill="none" stroke="#2a2623" stroke-opacity=".18" stroke-width="2" stroke-dasharray="1 7" stroke-linecap="round"/>
-<path d="M34 72q-9 9-3 20M66 72q9 9 3 20" fill="none" stroke="#f5f0e8" stroke-width="5" stroke-linecap="round"/>
+<g transform="translate(0 0) scale(1.0)" fill="#f5f0e8" stroke="#2a2623" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round"><path d="M40 62C28 66 22 80 27 93C29 98 35 97 34 92C31 82 36 74 47 69Z"/><path d="M60 62C72 66 78 80 73 93C71 98 65 97 66 92C69 82 64 74 53 69Z"/></g>
 <circle cx="40" cy="38" r="3.2" fill="#2a2623"/><circle cx="60" cy="38" r="3.2" fill="#2a2623"/></svg>

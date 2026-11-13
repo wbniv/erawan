@@ -40,6 +40,14 @@ L2 = f'''
 # keep Progress E simple: remove the fiddly trunk curl, it hurts at 16 px
 L2 = L2.rsplit('<path',1)[0]
 
+
+def tusks(sx=1.0, ox=0, oy=0):
+    """Tapered ivory crescents from the cheeks, curving outward and up. Unit box 100."""
+    left = "M40 62C28 66 22 80 27 93C29 98 35 97 34 92C31 82 36 74 47 69Z"
+    right = "M60 62C72 66 78 80 73 93C71 98 65 97 66 92C69 82 64 74 53 69Z"
+    return (f'<g transform="translate({ox} {oy}) scale({sx})" fill="{IVORY}" stroke="{INK}" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round">'
+            f'<path d="{left}"/><path d="{right}"/></g>')
+
 # ---- L3 Face: geometric frontal elephant; ears and head are the three colours --------------
 L3 = f'''
 <circle cx="22" cy="40" r="22" fill="{BLUE}"/>
@@ -47,7 +55,7 @@ L3 = f'''
 <ellipse cx="50" cy="44" rx="25" ry="30" fill="{GREEN}"/>
 <path d="M50 56v28q0 10-11 10" fill="none" stroke="{GREEN}" stroke-width="13" stroke-linecap="round"/>
 <path d="M50 56v28q0 10-11 10" fill="none" stroke="{INK}" stroke-opacity=".18" stroke-width="2" stroke-dasharray="1 7" stroke-linecap="round"/>
-<path d="M34 72q-9 9-3 20M66 72q9 9 3 20" fill="none" stroke="{IVORY}" stroke-width="5" stroke-linecap="round"/>
+{tusks()}
 <circle cx="40" cy="38" r="3.2" fill="{INK}"/><circle cx="60" cy="38" r="3.2" fill="{INK}"/>'''
 
 # ---- L4 Three heads: a fan of three profile heads, the middle one forward ------------------
@@ -87,7 +95,7 @@ M1 = f'''<rect x="0" y="0" width="240" height="200" fill="none"/>
 <circle cx="60" cy="86" r="42" fill="{BLUE}"/><circle cx="180" cy="86" r="42" fill="{PURPLE}"/>
 <ellipse cx="120" cy="92" rx="52" ry="62" fill="{GREEN}"/>
 <path d="M120 116v50q0 18-24 18" fill="none" stroke="{GREEN}" stroke-width="26" stroke-linecap="round"/>
-<path d="M92 142q-14 14-4 34M148 142q14 14 4 34" fill="none" stroke="{IVORY}" stroke-width="9" stroke-linecap="round"/>
+{tusks(1.7, 35, 0)}
 <circle cx="100" cy="80" r="6.5" fill="{INK}"/><circle cx="140" cy="80" r="6.5" fill="{INK}"/>
 <circle cx="102" cy="78" r="2" fill="#fff"/><circle cx="142" cy="78" r="2" fill="#fff"/>
 <path d="M104 104q16 10 32 0" fill="none" stroke="{INK}" stroke-width="3.5" stroke-linecap="round" opacity=".5"/>
