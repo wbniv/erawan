@@ -37,8 +37,13 @@ CONSOLE = 'https://console.cloud.google.com'
 def steps(scope=SCOPE, shared_allowed=True):
     """What to click and what to name things, as lines for the terminal."""
     lines = [
-        'Create one in the Google Cloud console; any Google account works, and it takes',
-        f'about 5 minutes. Full guide: {GUIDE}',
+        'Create one in the Google Cloud console: a one-time job of seven steps, with any',
+        f'Google account. Full guide: {GUIDE}',
+        'Before you start:',
+        '  - If someone you trust already made a client, ask for its JSON file and run',
+        '    this command again with --client-file PATH instead of these steps.',
+        '  - Step 5 needs a web page with a privacy policy on a website of your own.',
+        '    Without one, take the short path in step 5 and sign in again every 7 days.',
         '  1. Create a project named "erawan-backup":',
         f'       {CONSOLE}/projectcreate',
         '     If the form shows a billing account, organization or parent resource,',
@@ -65,6 +70,9 @@ def steps(scope=SCOPE, shared_allowed=True):
         '     status reads "In production":',
         f'       {CONSOLE}/auth/audience',
         '     While it stays in "Testing", every sign-in expires after 7 days.',
+        '     Short path, with no website: leave it in "Testing", add your own Google',
+        '     address under "Test users" on that page, and go to step 6. Each week,',
+        '     run this command with --reconnect: it keeps the client and signs in again.',
         '     If the button is greyed out and the page says "you must complete your',
         '     configuration on the Branding page", open',
         f'       {CONSOLE}/auth/branding',
@@ -273,7 +281,8 @@ def configure():
                              'and is heavily rate-limited')
     parser.add_argument('--reconnect', action='store_true',
                         help='switch the existing Drive remote --name to your own Google API '
-                             'client and sign in again; its other settings and scope are kept')
+                             'client and sign in again; its other settings and scope are kept, '
+                             'and a remote already on its own client keeps it')
     parser.add_argument('--no-browser', action='store_true',
                         help='sign in on another machine: print the rclone authorize command '
                              'and read the token it prints with hidden input')
@@ -319,6 +328,11 @@ def configure():
         client_id, secret = load_client_file(args.client_file)
     elif args.client_id:
         client_id, secret = args.client_id, read_secret()
+    elif args.reconnect and section.get('client_id', '').strip() \
+            and section.get('client_secret', '').strip():
+        # Already on an own client: sign in again with it (the weekly case in "Testing").
+        client_id, secret = section['client_id'].strip(), section['client_secret'].strip()
+        print(f'Keeping the Google API client {args.name} already uses; signing in again.')
     elif args.shared_client:
         client_id = secret = None
         print('  ⚠ Using rclone\'s shared Google client: it stops working during 2026 and is',

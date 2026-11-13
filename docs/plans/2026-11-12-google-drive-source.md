@@ -476,6 +476,8 @@ Recorded when the work merged on 2026‑11‑12. The full suite on the branch ga
 
 **Why.** rclone's author announced on 2026‑07‑06 that Google will start charging for requests made through rclone's shared Drive client ID "later in 2026, following 90 days of notice", so rclone will disable and remove it ([announcement](https://forum.rclone.org/t/google-drive-and-google-photos-users-action-required/54005/)). The shared ID is also throttled hard already (see **Speed** above). Remotes with their own client ID, and service accounts, are unaffected, and one client can serve all of a user's remotes. So the route Erawan expects is the user's own client, made by following [rclone's guide](https://rclone.org/drive/#making-your-own-client-id).
 
+**Decision confirmed (2026‑11‑13).** After Will's live run of the console steps, a client shipped inside Erawan was considered and rejected: Google's daily allowance (1&nbsp;TB of download, 400,000,000 quota units) is per project, so every user would share it and the overage would be billed to the client's owner, which is the position rclone is leaving. The own client stays the only Drive sign-in. See [Google sign-in for Erawan: own client or built-in client](../investigations/2026-11-13-google-sign-in-options.md). Follow-ups from that report, done the same day: the printed steps open with what is needed before starting, offer the **Testing** short path for a user with no website, and accept a shared client's JSON file (`--client-file`); the user guide states the daily allowance.
+
 **Design** (decided; this is what was built):
 
 1. **Own client is the default route.** `erawan drive configure` with no `--client-id`:

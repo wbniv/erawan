@@ -123,6 +123,10 @@ Google's own sync program keeps a Drive folder on the computer, and Erawan can b
 4. **Check the no-API route** on Windows and macOS before recommending it to non-technical users.
 5. **Tell users about the daily threshold** in the user guide: a Drive source larger than 1&nbsp;TB should be spread over days, or verified by hash, once Google publishes its charges.
 
+## Acted on
+
+Recommendations 1, 2 (first two points), 3 and 5 were applied on 13 November 2026: `erawan drive configure` now opens its steps with what is needed before starting and offers the "Testing" short path, the user guide documents the shared client and the daily allowance, and both Drive plans record the decision. Scripting the console and the no-API route remain open.
+
 ## Not established
 
 - **What Google will charge** past the daily threshold. Google says details come later in 2026.

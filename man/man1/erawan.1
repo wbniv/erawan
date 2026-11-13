@@ -616,7 +616,8 @@ Without a terminal it exits with an error naming --client-file, --client-id and
 console downloads, with no prompt; --client-id uses your own client and
 prompts for its secret with hidden input; --shared-client uses rclone's shared
 client after a warning. --reconnect switches the existing Drive remote NAME to
-your own client and signs in again, keeping its scope and settings.
+your own client and signs in again, keeping its scope and settings; a remote
+already on its own client keeps that client.
 --shared-drive sets team_drive, --root-folder-id limits the remote to one
 folder, and --no-browser prints the rclone authorize command for another
 machine and reads the token it prints with hidden input. Secrets and tokens are

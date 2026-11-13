@@ -27,6 +27,8 @@ The outcome wanted: a person can back up to a dedicated Drive folder with a toke
 
 **Drive goes through rclone**, as in the source plan and for the same reasons. No Drive API client is added.
 
+**Sign-in uses the user's own Google API client**, as for a source (`erawan drive configure`, which accepts `--client-file`). A client shipped inside Erawan, including one limited to the non-sensitive `drive.file` scope for destinations, was considered on 2026‑11‑13 and rejected: Google's daily allowance is per project, content verification reads every upload back as download, and the overage would be billed to the client's owner. See [the comparison](../investigations/2026-11-13-google-sign-in-options.md).
+
 Drive-specific destination behaviour lives in one new module, `bin/drive_dest.py`, which `backup.py` calls at five points: binding, preflight, flag assembly, copy-error classification and verify-mode selection. The copy engine, catalog, exclusions, quarantine and run windows are unchanged.
 
 ### Phase 0: measure rclone against a disposable Drive

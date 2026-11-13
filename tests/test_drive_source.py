@@ -1092,7 +1092,8 @@ elif rest[0] == 'lsf':
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
                      'App name "Erawan backup"', 'audience "External"', 'also offers "Internal"', '/auth/branding', 'configuration on the Branding page', '"Application privacy policy link"', 'click "Add domain"', 'does not need verification', 'AI-powered agent" unticked', 'skip step 5',
                      'https://www.googleapis.com/auth/drive.readonly',
-                     '"Publish app"', '"In production"', 'expires after 7 days',
+                     '"Publish app"', '"In production"', 'expires after 7 days', 'Before you start:', '--client-file PATH instead of these steps',
+                     'Short path, with no website', 'under "Test users"',
                      '"Desktop app"', 'name "Erawan desktop"',
                      'https://console.cloud.google.com/auth/clients',
                      'Click "Download JSON"', 'give the path of the file',
@@ -1214,6 +1215,20 @@ elif rest[0] == 'lsf':
         self.assertIn('Drive listing works: old: (scope drive)', out)
         self.assertIn('old now signs in with your own Google API client', out)
         self.secrets_absent(out, err, 'REUSEDSECRET', 'STALE', 'PRIVATE')
+
+    def test_reconnect_on_a_remote_with_its_own_client_signs_in_again_without_asking(self):
+        # The weekly sign-in of an app left in "Testing": no prompt, no terminal needed.
+        self.config.write_text('[old]\ntype = drive\nscope = drive.readonly\n'
+                               'client_id = kept-client\nclient_secret = KEPTSECRET\n'
+                               'token = {"access_token":"STALE"}\n')
+        code, out, err = self.run_command('--name', 'old', '--reconnect')
+        self.assertEqual(code, 0, err)
+        saved = configparser_of(self.config)
+        self.assertEqual(dict(saved['old']), {
+            'type': 'drive', 'scope': 'drive.readonly', 'client_id': 'kept-client',
+            'client_secret': 'KEPTSECRET', 'token': '{"access_token":"PRIVATE"}'})
+        self.assertIn('Keeping the Google API client old already uses', out)
+        self.secrets_absent(out, err, 'KEPTSECRET', 'STALE', 'PRIVATE')
 
     def test_reconnect_with_a_client_id_and_a_failed_sign_in_changes_nothing(self):
         self.config.write_text('[old]\ntype = drive\nscope = drive.readonly\n'
