@@ -1089,7 +1089,7 @@ elif rest[0] == 'lsf':
                      'console stays on its previous project', 'pick "erawan-backup"',
                      'Click "Enable"', 'skip the "Create\n     credentials" button',
                      'https://console.cloud.google.com/apis/library/drive.googleapis.com',
-                     'App name "Erawan backup"', 'audience "External"', 'also offers "Internal"', '/auth/branding', 'configuration on the Branding page', 'skip step 5',
+                     'App name "Erawan backup"', 'audience "External"', 'also offers "Internal"', '/auth/branding', 'configuration on the Branding page', '"Application privacy policy link"', 'click "Add domain"', 'skip step 5',
                      'https://www.googleapis.com/auth/drive.readonly',
                      '"Publish app"', '"In production"', 'expires after 7 days',
                      '"Desktop app"', 'name "Erawan desktop"',
