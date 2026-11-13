@@ -105,4 +105,4 @@ Step 1: PASS. The sheet rendered at 1440 px wide; the Mermaid diagrams above are
 
 - Which mark, mascot and background. Will's call.
 - Whether the mascot appears on the landing page at all. The landing-page plan says no unapproved mascot may appear.
-- Licence for the artwork once the repository is public (the code is MIT).
+- Whether the repository's MIT licence is meant to cover the artwork once it is public. The copyright is ours either way (Will, 2026‑11‑13: "artwork is our copyright"), so this is only a choice of terms, not of ownership.
