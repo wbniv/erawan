@@ -105,6 +105,32 @@ erawan backup run --source sftp-home:/srv/photos \
 
 The source and destination must be separate trees. For a local source, use its local path instead of the remote `--source`. The plan is read-only; the run creates a saved source inventory and resumes from it with the same job binding. If the rclone remote is reconfigured to another endpoint during a run, the runner stops the active copy, records an incomplete status, and exits; restore the original endpoint before resuming, or create a new job for the new one. Changing credentials for the same endpoint does not change that identity. A full-content readback of a large remote source can consume bandwidth and, for a billed service, incur charges. No cost estimate is currently calculated. Disposable SFTP, SMB, WebDAV, and FTP servers have passed content-readback fixtures. SMB was exercised as both source and destination; an interrupted SFTP transfer resumed and completed verification.
 
+### Google Drive as a destination
+
+Create a separate remote with `erawan drive configure --name gdrive-backup --access app-files`. Setup can reuse your existing Google API client, but obtains a fresh token for the requested access. The wizard also offers **Google Drive** as a destination (`erawan wizard --destination gdrive`).
+
+| Access | Scope | Intended use |
+|---|---|---|
+| `read-only` (default) | `drive.readonly` | Sources; refused for destinations |
+| `app-files` | `drive.file` | Files created or authorized for this Google API application |
+| `full` | `drive` | Explicit full access, including existing folders |
+
+Access is associated with the Google application, **not an individual rclone remote name**. Remotes sharing a client may see the same app-authorized files. `app-files` refuses `--root-folder-id` and shared drives during setup. Shared drives are not supported as destinations in this release. `--reconnect` preserves scope; use another remote name to request different access.
+
+Preview with `erawan backup plan /data/photos gdrive-backup:photos`, then run `erawan backup run /data/photos gdrive-backup:photos --job photos-drive`. Both check storage; the estimate excludes local files whose size and MD5 already match the destination. Remote-source estimates remain conservative. Unknown quota is reported as unknown. `--accept-low-space` overrides a low-space refusal for that invocation only.
+
+The first run creates the folder and saves its Google folder ID. A different ID, including deletion and recreation of the same path, stops resumption. Use a dedicated folder and avoid concurrent changes from other applications. The runner checks for repeated paths before copy batches, prunes and verification. Duplicate folders must be renamed in Drive; Erawan does not merge them.
+
+For repeated files, preview `erawan backup duplicates --job photos-drive`. Add `--cleanup --apply` to remove identical extras. Differing copies remain unless `--keep newest` or `--keep oldest` is explicitly supplied. Cleanup locks the job, checks its folder ID again, and journals removed IDs. A repeated-path pause uses status `duplicates_paused` and exit code 3.
+
+Prunes and duplicate cleanup use Drive trash by default. `--drive-delete permanent` permanently deletes those copies instead; this preference is saved with the job. Trash and retained revisions may consume storage. Erawan never empties the account's trash. Disposable fidelity and wizard probes bypass trash when removing their own files. `backup partials` reports no visible Drive partial files.
+
+The default is 4 transfers and 8 checkers; explicit overrides still work. Local and Docker sources use checksum verification with `--verify-mode auto`; other remote sources retain full-content readback. Files remain ordinary files: Erawan does not request Google document import conversion. A Drive-to-Drive backup should use separate source and destination remotes; cross-config server-side copying is disabled.
+
+When rclone reports the daily upload limit, the job enters `waiting_for_upload_limit` and retries after 1, 2, 4, then at most 6 hours. The wait is persisted across runner restarts. Confirmed completed files remain recorded; a failed batch does not advance its cursor. This is a retry schedule, not a promised reset time. `backup status` shows the next attempt; `--daily-cap` can budget uploads in advance, using one transfer at a time. A storage-full response pauses for action instead of waiting for a daily reset. [rclone's Drive documentation](https://rclone.org/drive/#drive-stop-on-upload-limit) describes its string-based limit detection; the limit cannot be exercised by a small fixture test.
+
+Drive cannot reproduce all filesystem attributes. Review the fidelity report before choosing `--accept-fidelity-loss`; symlinks are stored as `.rclonelink` files. Restore ordinary files into a new local directory with `rclone copy --links gdrive-backup:photos /path/to/restored-photos`, then compare their contents. Do not restore over your only good copy.
+
 ### Google Drive as a source
 
 Drive works through rclone like any other remote, and Erawan never writes to it. Create a read-only remote once:

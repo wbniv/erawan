@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure a read-only rclone remote for a Google Drive backup source.
+"""Configure a Google Drive remote for a backup source or destination.
 
 The remote signs in with your own Google API client: rclone's shared client
 stops working during 2026 and is heavily rate-limited. Without --client-file or
@@ -261,6 +261,8 @@ def main():
 def configure():
     parser = argparse.ArgumentParser(prog='erawan drive configure', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--access', choices=('read-only', 'app-files', 'full'),
+                        help='new remote access (default: read-only); reconnect keeps its scope')
     parser.add_argument('--name', default='gdrive',
                         help='rclone remote name; an existing name is refused unless '
                              '--reconnect is given (default: gdrive)')
@@ -294,6 +296,10 @@ def configure():
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_-]+', args.name):
         parser.error('--name must contain only letters, digits, underscores, or hyphens')
+    if args.reconnect and args.access:
+        parser.error('--reconnect preserves access; create a separate remote to change scope')
+    if args.access == 'app-files' and (args.root_folder_id or args.shared_drive):
+        parser.error('app-files requires My Drive without --root-folder-id or --shared-drive')
     if args.reconnect and args.shared_client:
         parser.error('--reconnect switches a remote to your own client; drop --shared-client')
     if args.reconnect and (args.shared_drive or args.root_folder_id):
@@ -317,12 +323,13 @@ def configure():
                   f'--name, or add --reconnect to switch it to your own Google API client.',
                   file=sys.stderr)
             return 1
-        section = {'type': 'drive', 'scope': SCOPE}
+        section = {'type': 'drive', 'scope': {'read-only': SCOPE, 'app-files': 'drive.file',
+                                           'full': 'drive'}[args.access or 'read-only']}
         if args.shared_drive:
             section['team_drive'] = args.shared_drive
         if args.root_folder_id:
             section['root_folder_id'] = args.root_folder_id
-        scope = SCOPE
+        scope = section['scope']
 
     if args.client_file:
         client_id, secret = load_client_file(args.client_file)

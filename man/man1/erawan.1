@@ -1025,3 +1025,25 @@ Project documentation: README.md, docs/quick-start.md, docs/user-guide.md, and
 docs/technical-spec.md. Cloudflare R2 setup:
 https://developers.cloudflare.com/r2/get-started/ . AWS S3 setup:
 https://rclone.org/s3/ .
+
+.SH GOOGLE DRIVE DESTINATIONS
+Use erawan drive configure --name gdrive-backup --access app-files to create a
+writable remote. Default access remains read-only; --access full explicitly
+requests access to existing files. Reconnect preserves the existing scope.
+App-files access belongs to the Google API application, not a remote name.
+Shared-drive destinations are not supported.
+.PP
+Backup run binds the destination folder ID, checks free storage and repeated
+paths, and uses 4 transfers and 8 checkers by default. Auto verification uses
+hashes for local and Docker sources, content for other remote sources.
+--accept-low-space overrides the quota preflight for one invocation.
+--drive-delete trash|permanent controls prunes and duplicate cleanup and is
+saved with the job; trash is the default.
+.PP
+Backup duplicates --job NAME previews repeated paths. --cleanup --apply removes
+identical extras. --keep newest or --keep oldest also resolves differing copies.
+Duplicate folders require manual renaming. Cleanup never empties account trash.
+.PP
+Upload-limit responses enter waiting_for_upload_limit with persisted retry
+backoff of 1, 2, 4 and 6 hours. Storage-full errors pause for action.
+The status display reports the next attempt. Use --daily-cap to budget uploads.

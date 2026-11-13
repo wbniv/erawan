@@ -1,8 +1,8 @@
 # Google Drive as a backup destination
 
-**Status:** plan, not started (2026‑11‑12). Nothing in `bin/` has changed for this plan.
+**Status:** implemented; offline verification passed (2026‑11‑13). Destination live measurements await explicit test-account opt-in and OAuth consent.
 
-**Depends on:** [Google Drive as a backup source](2026-11-12-google-drive-source.md), which is implemented and merged but not yet verified against a real Drive. This plan reuses that plan's `drive_folder_id` helper, its Drive entries in `IDENTITY_KEYS`, and its `erawan drive configure` command. Start this one after that plan's Phase 0 measurements pass.
+**Depends on:** [Google Drive as a backup source](2026-11-12-google-drive-source.md), which is implemented, merged, and verified with the real-account client-reuse check. This plan reuses that plan's `drive_folder_id` helper, its Drive entries in `IDENTITY_KEYS`, and its `erawan drive configure` command. The source measurements already established how folder IDs must be read.
 
 ## Context
 
@@ -19,7 +19,7 @@ Erawan already accepts any configured rclone remote as a destination, and rclone
 | D‑7 | Drive stores an MD5 for every file. | `--verify-mode auto` picks `content` for every non-S3 remote, so the whole backup is downloaded again to verify it. | [`backup.py:1775`](../../bin/backup.py) |
 | D‑8 | Drive limits how fast files can be created. | Every remote destination defaults to 16 transfers and 32 checkers. | [`backup.py:382`](../../bin/backup.py) |
 
-No Drive remote is configured on this machine, so the Drive and rclone behaviours above come from documentation and memory, not measurement. Phase 0 measures them first, and D‑3 cannot be fully measured at all (see below).
+A read-only test remote is configured. Source measurements are complete; write-side behavior still needs the opt-in disposable fixture. Phase 0 measures them first, and D‑3 cannot be fully measured at all (see below).
 
 The outcome wanted: a person can back up to a dedicated Drive folder with a token that reaches only that backup, see before starting whether it fits, and have the job wait and resume across Google's daily limit without resending finished files.
 
@@ -30,6 +30,19 @@ The outcome wanted: a person can back up to a dedicated Drive folder with a toke
 **Sign-in uses the user's own Google API client**, as for a source (`erawan drive configure`, which accepts `--client-file`). A client shipped inside Erawan, including one limited to the non-sensitive `drive.file` scope for destinations, was considered on 2026‑11‑13 and rejected: Google's daily allowance is per project, content verification reads every upload back as download, and the overage would be billed to the client's owner. See [the comparison](../investigations/2026-11-13-google-sign-in-options.md).
 
 Drive-specific destination behaviour lives in one new module, `bin/drive_dest.py`, which `backup.py` calls at five points: binding, preflight, flag assembly, copy-error classification and verify-mode selection. The copy engine, catalog, exclusions, quarantine and run windows are unchanged.
+
+### Implementation corrections and validation boundary (2026‑11‑13)
+
+- [x] Reuse parent listings for folder IDs; source measurement M‑3 established that `lsjson --stat` does **not** return a folder ID. Check each ancestor as well, so an ambiguous parent cannot silently redirect a job.
+- [x] Treat `drive.file` as application-authorized access, not isolation by rclone remote name. Remotes reusing a Google client may share access to app-created files. Do not promise that another remote is invisible solely because its name differs.
+- [x] Refuse automatic cleanup of duplicate folders. [rclone dedupe](https://rclone.org/commands/rclone_dedupe/) merges duplicate directories before resolving files, even in skip mode; Erawan must not do this implicitly.
+- [x] Classify the installed rclone 1.75.1 response from [its Drive backend source](https://github.com/rclone/rclone/blob/v1.75.1/backend/drive/drive.go#L886-L924): `Received upload limit error` wraps a fatal error. The runner uses exit 7 plus the current invocation's response. `storageQuotaExceeded` is a separate actionable pause, since waiting cannot free storage. Live daily-limit confirmation remains impossible with a small fixture.
+- [x] Persist upload backoff in `drive-upload-limit.json`; restarting preserves the deadline. Save confirmed attribute-copy events on an upload-limit stop as on a run-window stop.
+- [x] Estimate remaining storage by subtracting matching local/Docker sizes and MD5s. Remote-source estimates stay conservative. Unknown quota is allowed; a failed quota query is not treated as unknown.
+- [ ] Run write-side measurements on an explicitly approved disposable account/folder. The new isolated write suite is `tests/test_drive_dest_live.py`; existing source measurements remain in `tests/test_drive_live.py`.
+- [ ] Confirm W‑1 isolation with a separate client/app authorization and W‑9 revision quota effects. Neither can be inferred from a successful upload.
+
+The implementation proceeds with offline safety coverage while this opt-in is pending. It is **not recorded as live-verified**. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
 
 ### Phase 0: measure rclone against a disposable Drive
 
@@ -77,14 +90,14 @@ Extend the source plan's `erawan drive configure` with `--access`:
 | `--access` | rclone scope | Use |
 |---|---|---|
 | `read-only` (default) | `drive.readonly` | Sources. Unchanged from the source plan. |
-| `app-files` | `drive.file` | Destinations. The token reaches only files and folders Erawan created through this remote. |
+| `app-files` | `drive.file` | Destinations. The token reaches files and folders created or authorized for the Google application. |
 | `full` | `drive` | Destinations inside an existing folder. Asked for by name, never a default. |
 
 `--root-folder-id` is refused with `app-files`, because that token cannot open a folder it did not create.
 
 The wizard's destination menu gains **Google Drive**. With no writable Drive remote it runs the setup with `app-files`. With one, it lists the writable Drive remotes and their access level, asks for the folder, and shows the bound-folder note, the free-space check and the Drive defaults. A `full` remote gets a warning and a default answer of **no**. A read-only remote is refused as a destination everywhere, with the command to create a writable one. A folder that already holds files Erawan did not create gets a warning.
 
-A consequence worth stating: with `app-files`, the destination remote cannot be the source remote, and cannot see the source's files. A Drive-to-Drive job therefore uses two remotes and passes through this machine.
+A consequence worth stating: an `app-files` destination should use a separate writable remote from a read-only source. Files authorized to the same client may still be visible to both. A Drive-to-Drive job therefore uses two remotes and passes through this machine.
 
 ### Phase 3: fidelity and documentation
 
@@ -187,9 +200,9 @@ Commands each step runs:
 | Step | Command |
 |---|---|
 | Create a writable remote | write the section to a private scratch config, then `rclone config update NAME scope drive.file` |
-| Read or create the folder and its ID | `rclone mkdir REMOTE:PATH`, then `rclone lsjson --stat REMOTE:PATH` |
+| Read or create the folder and its ID | `rclone mkdir REMOTE:PATH`, then `drive_folder_id` using the parent listing |
 | Free space | `rclone about --json REMOTE:` |
-| Duplicate listing | `rclone lsjson --recursive --files-only REMOTE:PATH` |
+| Duplicate listing | `rclone lsjson --recursive --hash --drive-skip-shortcuts REMOTE:PATH` (directories included) |
 | Copy | existing `rclone copy --files-from0 …` plus `--drive-stop-on-upload-limit` |
 | Prune | existing `rclone delete --files-from0 …`, plus `--drive-use-trash=false` when `--drive-delete permanent` |
 | Verify | existing `rclone check` without `--download` |
@@ -221,16 +234,99 @@ The wizard's destination step: no writable Drive remote yet, a remote limited to
 ## Verification
 
 1. Run the full suite with no Drive remote configured: `python3 -m pytest -q tests`. Every existing test passes and the live Drive cases are reported as skipped.
+
+```text
+................................................................... [ 13%]
+..................................sssssssss....................................................................... [ 37%]
+................................................................. [ 51%]
+................................................................. [ 64%]
+............................................ [ 73%]
+...............................ss.....s........................... [ 87%]
+.................................... [ 94%]
+.........................                                        [100%]
+470 passed, 12 skipped, 127 subtests passed in 457.68s (0:07:37)
+```
+
+PASS — offline suite, with live-test opt-in variables unset. The existing read-only remote was left untouched; this run did not remove its configuration. No account-backed cases ran.
 2. Run the offline tests: `python3 -m pytest -q tests/test_drive_dest.py -v`. They cover the destination folder binding and a changed ID, a repeated destination path causing `duplicates_paused` with exit code 3, the upload-limit stop entering `waiting_for_upload_limit` and resuming without resending finished files, the low-space refusal and its override, `auto` selecting `hash` for a local source and `content` for a remote one, the 4 and 8 parallelism default, and the trash and permanent prune flags.
+
+```text
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.0.2, pluggy-1.6.0
+rootdir: /home/will/erawan-drive-destination
+plugins: typeguard-4.4.4
+collected 18 items
+
+tests/test_drive_dest.py ..................                              [100%]
+
+============================== 18 passed in 4.14s ==============================
+```
+
+PASS — offline tests include actual local-rclone transfer and checksum verification, with the Drive identity/quota and upload-limit responses simulated. This is not a live Drive result.
 3. Create a writable remote on the fixture account: `erawan drive configure --name erawan-test-drive-dest --access app-files`, then `rclone config show erawan-test-drive-dest | grep scope`. The scope is `drive.file`.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 4. Show the token sees nothing it did not create: `rclone lsf erawan-test-drive-dest: --max-depth 1`. The fixture account's existing files are absent.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 5. Run the live measurements: `ERAWAN_TEST_DRIVE_DEST_REMOTE=erawan-test-drive-dest python3 -m pytest -q tests/test_drive_live.py -v`. W‑1 to W‑9 each print their observed value and pass, and W‑10 prints the expected exit code and error text with its rclone source reference.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 6. Preview a small local job: `erawan backup plan tests/fixtures erawan-test-drive-dest:erawan-dest-check`. The summary shows Drive free space, the daily limit line, the trash line, `4 transfers, 8 checkers` and checksum verification.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 7. Run it: `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss`. It ends verified by checksum, and `rclone lsf -R --files-only erawan-test-drive-dest:erawan-dest-check | wc -l` equals `find tests/fixtures -type f | wc -l`.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 8. Exclude one copied file in the job's `exclude.txt`, rerun the job, then `erawan backup deletions --job drive-dest-check`. The file is reported as moved to Drive trash, and `rclone lsf --drive-trashed-only -R erawan-test-drive-dest:erawan-dest-check` lists it.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 9. Create a duplicate on purpose with `rclone copyto tests/fixtures/quarantine-object-store.log erawan-test-drive-dest:erawan-dest-check/dup.log` run twice with `--no-check-dest`, then `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss; echo "rc=$?"`. It prints the duplicates pause and `rc=3`.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 10. Preview and apply the cleanup: `erawan backup duplicates --job drive-dest-check`, then the same with `--cleanup --apply`, then rerun the job. The preview changes nothing, the apply leaves one `dup.log`, and the rerun completes.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 11. Delete and recreate the destination folder with `rclone purge` and `rclone mkdir`, then `erawan backup run tests/fixtures erawan-test-drive-dest:erawan-dest-check --job drive-dest-check --accept-fidelity-loss; echo "rc=$?"`. It stops with `Destination Drive folder changed`, prints both IDs and copies nothing.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 12. Refuse a read-only remote: `erawan backup plan tests/fixtures erawan-test-drive:erawan-dest-check; echo "rc=$?"`. It names the scope, prints the configure command, and the exit code is not 0.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 13. Open the wizard, `erawan wizard`, choose **Google Drive** as the destination and the test remote. The printed `plan` and `run` commands match steps 6 and 7.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
 14. Remove the fixture folder permanently: `rclone purge --drive-use-trash=false erawan-test-drive-dest:erawan-dest-check`, then `rclone lsf --drive-trashed-only -R erawan-test-drive-dest: | wc -l` prints 0.
+
+PENDING — not executed against Google Drive. Writable-account opt-in and OAuth consent are still pending; no writable remote or remote fixture was created.
+
+### Additional CLI and regression checks (2026‑11‑13)
+
+```text
+PASS: erawan drive configure --help
+PASS: erawan backup run --help
+PASS: erawan backup plan --help
+PASS: erawan backup duplicates --help
+PASS: erawan wizard --help
+PASS: erawan backup status --help
+PASS: erawan backup partials --help
+```
+
+Final focused regression command: `python3 -m pytest -q tests/test_drive_dest.py tests/test_backup.py tests/test_wizard.py tests/test_endpoint_defaults.py`.
+
+```text
+.................................................................. [ 77%]
+...................                                           [100%]
+85 passed, 17 subtests passed in 23.73s
+```
+
+PASS — the subsequent Drive-only run above also includes the final log-classification check. The opt-in write suite was collected separately and reported three skipped cases because `ERAWAN_TEST_DRIVE_DEST_REMOTE` is unset. W‑1 access isolation, W‑8 sibling backup-dir behavior and W‑9 revision accounting remain live measurement gaps, not assumed passes.
+
+Opt-in write-suite collection: `python3 -m pytest -q tests/test_drive_dest_live.py`.
+
+```text
+sss                                                                      [100%]
+3 skipped in 0.05s
+```
+
+EXPECTED SKIP — no writable-account authorization was supplied. The UUID fixture tests include sibling `--backup-dir` and revision quota observation; these have been authored, not run against Google. Repository visibility was not changed.

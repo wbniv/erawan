@@ -137,6 +137,14 @@ def destination_error(location: str) -> str | None:
         kind = 's3'  # Preserve the existing literal examples and test fixtures.
     if not kind:
         return f'Configured rclone remote not found: {name}'
+    if kind == 'drive':
+        fields = remote_fields(name, ('scope', 'team_drive'))
+        if fields.get('team_drive'):
+            return 'Shared drives are not supported as backup destinations yet'
+        scope = fields.get('scope', '')
+        if scope and not any(part.strip() in ('drive', 'drive.file') for part in scope.split(',')):
+            return (f'Drive scope {scope} cannot write backups. Create a writable remote: '
+                    f'erawan drive configure --name {name}-backup --access app-files')
     if kind in ('s3', 'smb'):
         if tail.startswith('/') or len(parts) < 2:
             return ('--dest must be REMOTE:BUCKET/DEDICATED-PREFIX for S3/R2'

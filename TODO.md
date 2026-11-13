@@ -31,7 +31,7 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 
-- [T4] **Google Drive as a backup destination** — bind the destination folder, pause on duplicate names, wait across Google's daily upload limit, check free space, verify by checksum, and add an `app-files` access level to `erawan drive configure`. T4: Phase 0 measurements can change the design and the upload limit cannot be triggered in a test. Start after the source item is merged. [plan](docs/plans/2026-11-12-google-drive-destination.md)
+- [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Offline tests pass; disposable-account write measurements and OAuth consent remain pending. [plan](docs/plans/2026-11-12-google-drive-destination.md)
 
 ## Watch
 

@@ -27,6 +27,7 @@ from urllib.parse import unquote
 
 import attribute_state
 import endpoint_defaults
+import drive_dest
 from locations import backend_type, destination_error, is_remote, remote_metadata, split_remote
 from docker_endpoint import DockerEndpointChanged
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
@@ -291,8 +292,12 @@ def run_prune(state, phase, common, destination, manifest, version_id, options,
     Both reserve the same durable budget first and pause before any removal.
     The move never receives the rclone deletion caps.
     """
+    if drive_dest.is_drive(destination):
+        drive_dest.guard_duplicates(destination)
     if quarantine is None:
         prune_flags = prune_options(state, common, destination, manifest, version_id, options)
+        if drive_dest.is_drive(destination):
+            prune_flags += drive_dest.delete_flags(options.get('drive_delete', 'trash'))
         return run_selected_phase(state, phase, common, 'delete', prune_flags, manifest,
                                   [destination], excludes, raw, destination_guard)
     inventory = remote_prune_inventory(common, destination, manifest)
@@ -411,7 +416,7 @@ def require_matching_count(log_path, offset, expected):
 
 def transfer_parallelism(dest, transfers=None, checkers=None):
     """Use gentler defaults for mounted local storage than object storage."""
-    defaults = (4, 8) if Path(dest).is_absolute() else (16, 32)
+    defaults = (4, 8) if Path(dest).is_absolute() or drive_dest.is_drive(dest) else (16, 32)
     return (transfers if transfers is not None else defaults[0],
             checkers if checkers is not None else defaults[1])
 
@@ -1027,6 +1032,11 @@ def run_phase(state, phase, command, excludes, expected, destination_guard=None,
         return 'changed'
     if limited:
         return limited
+    if '--drive-stop-on-upload-limit' in command:
+        limit_line = drive_dest.upload_limit(state / 'rclone.log', start_offset, process.returncode)
+        if limit_line:
+            log(state, 'Drive upload-limit response: ' + limit_line)
+            return 'upload_limit'
     return 'done' if process.returncode == 0 else 'failed'
 
 
@@ -1179,6 +1189,8 @@ def bind_job(state, source, dest, excludes, require_mount,
     path = state / 'job.json'
     if path.exists():
         return
+    if drive_dest.is_drive(dest):
+        binding['destination_drive_folder_id'] = drive_dest.create_folder(dest)
     temporary = state / 'job.json.tmp'
     temporary.write_text(json.dumps(binding, indent=2) + '\n')
     temporary.replace(path)
@@ -1217,9 +1229,18 @@ def check_job_binding(state, source, dest, excludes, require_mount,
         if identity:
             binding['destination_remote_identity'] = identity
     path = state / 'job.json'
+    if drive_dest.is_drive(dest) and path.exists():
+        try:
+            binding['destination_drive_folder_id'] = drive_dest.folder_id(dest)
+        except RuntimeError as exc:
+            raise EndpointChanged(f'Cannot resolve bound Destination Drive folder; run stopped: {exc}') from exc
     if path.exists():
         previous = json.loads(path.read_text())
         if previous != binding:
+            saved_dest = previous.get('destination_drive_folder_id')
+            if saved_dest != binding.get('destination_drive_folder_id'):
+                raise EndpointChanged(f'Destination Drive folder changed: saved {saved_dest}; '
+                                      f'current {binding.get("destination_drive_folder_id")}')
             saved_folder = previous.get('source_drive_folder_id')
             if (saved_folder is not None and
                     saved_folder != binding.get('source_drive_folder_id')):
@@ -1396,6 +1417,11 @@ def run_batch(state, command, excludes, source, active_names, raw,
     limited = watch.result(process.returncode)
     if limited:
         return limited
+    if '--drive-stop-on-upload-limit' in command:
+        limit_line = drive_dest.upload_limit(state / 'rclone.log', start_offset, process.returncode)
+        if limit_line:
+            log(state, 'Drive upload-limit response: ' + limit_line)
+            return 'upload_limit'
     return 'done' if process.returncode == 0 else 'failed'
 
 
@@ -1429,7 +1455,7 @@ def keep_confirmed(state, source, destination, selected, before, offset, result)
     Only paths with a confirmed copy event since ``offset`` whose source is
     unchanged are saved; a failure saves nothing, as before.
     """
-    if result not in ('limit', 'cap') or not (state / 'events.jsonl').exists():
+    if result not in ('limit', 'cap', 'upload_limit') or not (state / 'events.jsonl').exists():
         return
     prefix = str(destination).rstrip('/') + '/'
     copied = set()
@@ -1647,6 +1673,10 @@ def main():
                         default='auto', help='auto: content for local destinations, available hashes for cloud; or choose a level')
     parser.add_argument('--delete-source-after-verify', action='store_true',
                         help='remove source files after a full content comparison; default: off')
+    parser.add_argument('--drive-delete', choices=('trash', 'permanent'),
+                        help='Drive prune destination (default: trash; saved with job)')
+    parser.add_argument('--accept-low-space', action='store_true',
+                        help='override Drive free-space check for this run only')
     parser.add_argument('--drive-docs', choices=GoogleDriveSource.DOCS_MODES,
                         help='Google Drive source only: skip lists Google Docs, Sheets and '
                              'Slides in the plan and copies none (default); export copies '
@@ -1671,7 +1701,7 @@ def main():
                           for key in ('min_size', 'max_size', 'min_age', 'max_age',
                                       'max_prune_files', 'max_prune_bytes', 'bwlimit',
                                       'transfers', 'checkers', 'quarantine_days',
-                                      'rsync_inplace', 'ssh_compress')
+                                      'rsync_inplace', 'ssh_compress', 'drive_delete')
                           if (value := getattr(args, key)) is not None}
     except ValueError as exc:
         parser.error(str(exc))
@@ -1709,6 +1739,8 @@ def main():
         parser.error(str(exc))
     if isinstance(source, RemoteSource) and args.delete_source_after_verify:
         parser.error('--delete-source-after-verify is unavailable for remote sources')
+    if (args.drive_delete or args.accept_low_space) and not drive_dest.is_drive(args.dest):
+        parser.error('--drive-delete and --accept-low-space require a Drive destination')
     if args.drive_docs and not isinstance(source, GoogleDriveSource):
         parser.error('--drive-docs applies only to a Google Drive source')
     if args.verify_mode == 'hash' and (backend_type(args.dest) == 'ftp' or
@@ -1827,7 +1859,8 @@ def main():
     docker_dest_identity = docker_binding(args.dest) if is_docker(args.dest) else None
     docker_dest_pid = docker_identity(args.dest)['pid'] if is_docker(args.dest) else None
     verification_mode = endpoint_defaults.verification_mode(
-        args.verify_mode, dest=args.dest, source_remote=isinstance(source, RemoteSource),
+        args.verify_mode, dest=args.dest, source_remote=(isinstance(source, RemoteSource) and
+            not (isinstance(source, DockerSource) and drive_dest.is_drive(args.dest))),
         local_mount=bool(destination_mount), verify=args.verify,
         delete_source=args.delete_source_after_verify)
     def destination_guard():
@@ -1859,7 +1892,7 @@ def main():
                               destination_mount, args.one_file_system)
             bind_job(state, source, args.dest, excludes, args.require_mount,
                      destination_mount, args.one_file_system)
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             parser.error(str(exc))
         try:
             options = job_options(state, parsed_options, args.dest, remove=removed_keys)
@@ -1876,6 +1909,12 @@ def main():
         cap = options.get('daily_cap')
         ledger = CapLedger(state, options['zone']) if cap else None
         copy_extra = multipart.flags(options)
+        drive_destination = drive_dest.is_drive(args.dest)
+        if drive_destination:
+            copy_extra += ['--drive-stop-on-upload-limit', '--drive-skip-shortcuts']
+        def wait_upload_limit():
+            drive_dest.wait_for_limit(state, clock, time.sleep, status, log)
+
         for note in memory_notes:
             log(state, f'Multipart memory: {note}')
 
@@ -1999,6 +2038,8 @@ def main():
                attribute_refresh_files=None,
                included_files=None, included_bytes=None, excluded_files=None,
                excluded_bytes=None, pending_exclusion_version=None)
+        if drive_destination:
+            drive_dest.wait_for_limit(state, clock, time.sleep, status, log, newly_failed=False)
         catalog = load_catalog(source, state, excludes,
                                one_file_system=args.one_file_system, filters=filters)
         originals = [original_path(name, source) for name in catalog]
@@ -2015,6 +2056,29 @@ def main():
             for kind, counts in summary.items():
                 log(state, f'Skipped at source: {counts["files"]:,} files, {kind} '
                     f'({counts["names"]:,} names)')
+        if drive_destination:
+            try:
+                rows = drive_dest.guard_duplicates(args.dest)
+                _, space_rules = prepared_rules(excludes, source)
+                selected = [(virtual, name, (source / name).lstat().st_size)
+                            for virtual, name in zip(catalog, originals)
+                            if not selection_reason(name, space_rules, source, filters)]
+                required = drive_dest.selected_estimate(source, selected, rows)
+                free = drive_dest.check_space(args.dest, required, args.accept_low_space)
+                status(state, drive_free_bytes=free, drive_required_bytes=required,
+                       drive_delete=options.get('drive_delete', 'trash'))
+            except drive_dest.StoragePaused as exc:
+                status(state, phase='drive_preflight_paused', error=str(exc))
+                log(state, str(exc))
+                return 3
+            except drive_dest.DuplicatesPaused as exc:
+                status(state, phase='duplicates_paused', error=str(exc))
+                log(state, str(exc))
+                return 3
+            except (ValueError, RuntimeError, OSError) as exc:
+                status(state, phase='drive_preflight_paused', error=str(exc))
+                log(state, str(exc))
+                return 3
         directory_before = {}
         changed_directory_keys = set()
         status(state, phase='fidelity_preflight')
@@ -2098,11 +2162,14 @@ def main():
         common = ['rclone', '--links', '--metadata', '--use-json-log', '--stats', '10s',
                   '--stats-file-name-length', '0', '--log-level', 'INFO',
                   '--transfers', str(transfers), '--checkers', str(checkers)]
+        if drive_destination:
+            common += ['--drive-skip-shortcuts', '--server-side-across-configs=false']
         if args.one_file_system:
             common.append('--one-file-system')
         common.extend(source_flags(source))
         if options.get('bwlimit'):
             common.extend(['--bwlimit', options['bwlimit']])
+        drive_batch_checked = False
         log(state, f'Batch catalog: {total} paths; resuming at {index}')
         while True:
             try:
@@ -2153,6 +2220,9 @@ def main():
                            exclusion_rules=len(rules), applied_exclusion_version=version(raw),
                            pending_exclusion_version=None, batch_started=stamp())
                     if names:
+                        if drive_destination and not drive_batch_checked:
+                            drive_dest.guard_duplicates(args.dest)
+                            drive_batch_checked = True
                         active_names = [originals[position] for position in range(index, end)
                                         if not selection_reason(originals[position], rules, source, filters)]
                         if track_attributes:
@@ -2175,6 +2245,8 @@ def main():
                                                transfer_path(source), transfer_path(args.dest)],
                                                excludes, source, active_names, raw,
                                                destination_guard, quarantine_run, limit)
+                        if result != 'done':
+                            drive_batch_checked = False
                         if result == 'changed':
                             continue
                         if result == 'limit':
@@ -2188,6 +2260,11 @@ def main():
                             return pause_for_source_attributes(
                                 state, fidelity,
                                 'Source attributes changed during batch copy; rerun preflight')
+                        if result == 'upload_limit':
+                            wait_upload_limit()
+                            continue
+                        if result == 'done':
+                            drive_dest.clear_limit(state)
                         if result == 'failed':
                             status(state, phase='retrying_batch', catalog_index=index)
                             log(state, f'Batch {index}:{end} failed; retrying in 60 seconds')
@@ -2233,6 +2310,8 @@ def main():
                 included_set = set(included)
                 included_pairs = [(name, original) for name, original in zip(catalog, originals)
                                   if name in included_set]
+                if drive_destination:
+                    drive_dest.guard_duplicates(args.dest)
                 if track_attributes:
                     result, copied_signatures = run_attribute_final(
                         state, common, source, args.dest, included_pairs, excludes,
@@ -2254,6 +2333,11 @@ def main():
                     return pause_for_source_attributes(
                         state, fidelity,
                         'Source attributes changed during final copy; rerun preflight')
+                if result == 'upload_limit':
+                    wait_upload_limit()
+                    continue
+                if result == 'done':
+                    drive_dest.clear_limit(state)
                 if result == 'failed':
                     status(state, phase='retrying_final_copy')
                     time.sleep(60)
@@ -2287,6 +2371,8 @@ def main():
                     write_list(state / 'verify.nul', verified_names)
                 verify_manifest = state / ('verify.nul' if exports else 'include.nul')
                 if args.verify:
+                    if drive_destination:
+                        drive_dest.guard_duplicates(args.dest)
                     source_snapshot = (snapshot_source_files(source, included)
                                        if args.delete_source_after_verify else None)
                     verify_phase = {'size': 'verify_sizes', 'hash': 'verify_hashes',
@@ -2368,6 +2454,14 @@ def main():
                      'passed by available hashes and sizes' if verification_mode == 'hash'
                      else 'passed by size comparison'))
                 return 0
+            except drive_dest.StoragePaused as exc:
+                status(state, phase='drive_preflight_paused', error=str(exc))
+                log(state, str(exc))
+                return 3
+            except drive_dest.DuplicatesPaused as exc:
+                status(state, phase='duplicates_paused', error=str(exc))
+                log(state, str(exc))
+                return 3
             except PruneLimitExceeded as exc:
                 status(state, phase='prune_paused', error=str(exc))
                 log(state, str(exc))

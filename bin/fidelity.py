@@ -11,7 +11,7 @@ import tempfile
 import time
 import uuid
 
-from locations import join
+from locations import join, backend_type
 from remote_source import RemoteSource, DockerSource
 
 
@@ -236,7 +236,8 @@ def roundtrip(destination, source_inventory, *, destination_guard=None):
                         current = Path(directory)
                         current.chmod(stat.S_IMODE(current.stat().st_mode) |
                                       stat.S_IWUSR | stat.S_IXUSR)
-                _run(['rclone', '--links', 'purge', probe_location])
+                _run(['rclone', '--links', 'purge', probe_location] +
+                     (['--drive-use-trash=false'] if backend_type(probe_location) == 'drive' else []))
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 cleanup_error = str(exc)
     if cleanup_error:

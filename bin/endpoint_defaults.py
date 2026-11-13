@@ -15,7 +15,7 @@ from locations import backend_type
 # rclone backend types whose objects carry hashes Erawan can compare without a
 # readback.  '' is a destination whose type is unknown or reached without
 # rclone (ssh://), where a checksum comparison is the transport's own.
-HASH_VERIFIED_DESTINATIONS = ('s3', '')
+HASH_VERIFIED_DESTINATIONS = ('s3', 'drive', '')
 
 
 def verification_mode(requested='auto', *, dest='', dest_type=None, source_remote=False,

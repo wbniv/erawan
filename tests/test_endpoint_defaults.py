@@ -27,7 +27,7 @@ class VerificationModeTests(unittest.TestCase):
         self.assertEqual(self.resolve(dest='r2:bucket/p'), 'hash')
         self.assertEqual(self.resolve(dest='ssh://host/abs/path'), 'hash')
         self.assertEqual(self.resolve(dest='unknown:dir'), 'hash')
-        self.assertEqual(self.resolve(dest='gdrive:folder'), 'content')
+        self.assertEqual(self.resolve(dest='gdrive:folder'), 'hash')
         self.assertEqual(self.resolve(dest='ftp:dir'), 'content')
         self.assertEqual(self.resolve(dest='/mnt/backup/job', local_mount=True), 'content')
 
@@ -43,7 +43,7 @@ class VerificationModeTests(unittest.TestCase):
         # The wizard used to say "content" for every existing remote, while the
         # runner resolved an s3-type remote to "hash".
         cases = (({'provider': 'remote', 'dest': 'r2:bucket/p', 'source': '/data'}, 'hash'),
-                 ({'provider': 'remote', 'dest': 'gdrive:folder', 'source': '/data'}, 'content'),
+                 ({'provider': 'remote', 'dest': 'gdrive:folder', 'source': '/data'}, 'hash'),
                  ({'provider': 'r2', 'dest': 'r2:bucket/p', 'source': 'gdrive:folder'}, 'content'),
                  ({'provider': 'ssh', 'dest': 'ssh://host/abs/path', 'source': '/data'}, 'hash'),
                  ({'provider': 'local', 'dest': '/mnt/backup/job', 'source': '/data'}, 'content'))

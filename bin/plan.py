@@ -16,6 +16,8 @@ import prices
 import quarantine
 import windows
 import multipart
+import drive_dest
+import endpoint_defaults
 import rsync_transport
 import subprocess
 import tempfile
@@ -359,6 +361,8 @@ def main():
     parser.add_argument('--verify-mode', choices=('auto', 'size', 'hash', 'content'))
     parser.add_argument('--delete-source-after-verify', action=argparse.BooleanOptionalAction,
                         default=None)
+    parser.add_argument('--drive-delete', choices=('trash', 'permanent'))
+    parser.add_argument('--accept-low-space', action='store_true')
     parser.add_argument('--drive-docs', choices=GoogleDriveSource.DOCS_MODES,
                         help='Google Drive source: skip (default) or export Google Docs, '
                              'Sheets and Slides')
@@ -425,7 +429,7 @@ def main():
             window_options = {key: options[key] for key in
                               ('window', 'zone', 'window_end', 'bwlimit', 'daily_cap',
                                'transfers', 'chunk_size', 'upload_concurrency',
-                               'rsync_inplace', 'ssh_compress')
+                               'rsync_inplace', 'ssh_compress', 'drive_delete', 'checkers')
                               if options.get(key) is not None}
         elif args.source is not None and args.dest is not None and args.job is None and args.state_dir is None:
             source = source_from_location(args.source, drive_docs=args.drive_docs)
@@ -522,6 +526,18 @@ def main():
                 parser.error('SSH transport currently requires --window-end hard for run windows')
             if window_options.get('bwlimit') and any(char in window_options['bwlimit'] for char in ', '):
                 parser.error('SSH transport accepts one fixed --bwlimit, not a timetable')
+        if (args.drive_delete or args.accept_low_space) and not drive_dest.is_drive(destination):
+            parser.error('--drive-delete and --accept-low-space require a Drive destination')
+        if drive_dest.is_drive(destination):
+            issue = BACKUP.destination_error(destination)
+            if issue:
+                parser.error(issue)
+            if state is not None and binding.get('destination_drive_folder_id') != drive_dest.folder_id(destination):
+                parser.error('Destination Drive folder changed; preview stopped')
+            verification_mode = endpoint_defaults.verification_mode(
+                verification_mode or 'auto', dest=destination,
+                source_remote=isinstance(source, RemoteSource) and not BACKUP.is_docker(str(source)),
+                verify=verify, delete_source=delete_source)
         result = preview(source, destination, exclusions, state=state,
                          one_file_system=one_file_system, filters=filters,
                          verify=verify, delete_source=delete_source,
@@ -533,6 +549,35 @@ def main():
     print(f'SOURCE\t{result["source"]}' + (f' ({drive_access_text(source)})' if drive else ''),
           file=sys.stderr)
     print(f'DEST\t{result["destination"]}', file=sys.stderr)
+    if drive_dest.is_drive(destination):
+        try:
+            rows = drive_dest.preview_inventory(destination)
+            selected = [(path, BACKUP.original_path(path, source), size)
+                        for size, action, path, _ in result['rows'] if action == 'COPY_OR_SKIP']
+            required = drive_dest.selected_estimate(source, selected, rows)
+            if rows and state is None:
+                print('DRIVE_EXISTING\tExisting files are present; Erawan ownership is not established. '
+                      'Use a dedicated destination without concurrent writers.', file=sys.stderr)
+        except (OSError, RuntimeError, ValueError) as exc:
+            parser.error(str(exc))
+        mode = args.drive_delete or window_options.get('drive_delete', 'trash')
+        print(f'DRIVE_DELETE\t' + ('moved to Drive trash' if mode == 'trash' else 'permanently deleted'), file=sys.stderr)
+        transfers, checkers = BACKUP.transfer_parallelism(destination, window_options.get('transfers'),
+                                                         window_options.get('checkers'))
+        print(f'DRIVE_DEFAULTS\t{transfers} transfers, {checkers} checkers; folder ID bound on first run', file=sys.stderr)
+        print(f'DRIVE_UPLOAD_LIMIT\tapproximately 750 GiB/day; at least {max(1, math.ceil(required / (750 * 1024**3)))} days at that ceiling. '
+              'Use --daily-cap to budget; uploads wait with 1, 2, 4, 6 hour retry backoff.', file=sys.stderr)
+        print('DRIVE_FIDELITY\tRun pauses for restore review unless --accept-fidelity-loss is given. '
+              'Trash and retained revisions can consume storage.', file=sys.stderr)
+        try:
+            free = drive_dest.free_bytes(destination)
+            print(f'DRIVE_SPACE\tfree: {free if free is not None else "unknown"}; '
+                  f'conservative copy estimate: {required}', file=sys.stderr)
+            if free is not None and free < required and not args.accept_low_space:
+                parser.error('Insufficient Drive space; --accept-low-space overrides this preview only')
+        except (RuntimeError, ValueError) as exc:
+            parser.error(str(exc))
+
     print(f'EXCLUSIONS\t{result["exclusion_file"]} (version {result["exclusion_version"]})',
           file=sys.stderr)
     print(f'CATALOG\t{result["catalog_cursor"]:,}/{result["catalog_total"]:,} cursor',

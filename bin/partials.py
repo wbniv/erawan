@@ -315,6 +315,8 @@ def partials_command(state, older_text=DEFAULT_AGE, cleanup=False, apply=False,
     binding = json.loads((state / 'job.json').read_text())
     destination = binding['destination']
     kind = quarantine.destination_kind(destination)
+    if kind == 'drive':
+        return ['Google Drive keeps no visible partial files; there is nothing to clean up.']
     if kind == 's3':
         return store_report(state, destination, older_than, older_text, cleanup, apply, clock)
     if not is_remote(destination) or is_docker(destination):

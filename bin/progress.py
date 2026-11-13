@@ -367,6 +367,10 @@ def route_lines(status):
         source_work, action = 'Removing files already verified at destination', 'SOURCE CLEANUP'
     elif phase == 'waiting_for_window':
         source_work, action = 'Selected source paths wait for the run window', 'WAIT'
+    elif phase == 'waiting_for_upload_limit':
+        source_work, action = 'Waiting for the next Drive upload attempt', 'WAIT'
+    elif phase in ('duplicates_paused', 'drive_preflight_paused'):
+        source_work, action = 'Review the Drive destination before resuming', 'PAUSED'
     elif phase == 'cap_reached':
         source_work, action = 'Selected source paths wait for the next day\'s cap', 'WAIT'
     elif phase == 'complete':
@@ -417,6 +421,11 @@ def window_lines(status, now=None):
     Times come from what the runner saved: ``next_open_epoch`` and
     ``last_limit``, shown in the job's zone with UTC beside them.
     """
+    if status.get('phase') == 'waiting_for_upload_limit' and status.get('next_open_epoch'):
+        opens = status['next_open_epoch']
+        local = (windows.local_text(opens, status['zone']) if status.get('zone') else
+                 datetime.fromtimestamp(opens).astimezone().isoformat())
+        return [f'Drive upload limit: retry {local} ({windows.utc_iso(opens)})']
     if not status.get('window'):
         return []
     now = time.time() if now is None else now
@@ -536,7 +545,8 @@ def multiple_jobs_message(states):
 
 def state_phase(state):
     try:
-        saved = json.loads((state / 'status.json').read_text())
+        saved = (json.loads((state / 'status.json').read_text())
+                     if (state / 'status.json').exists() else {})
         return saved.get('phase') if isinstance(saved, dict) else None
     except (OSError, ValueError):
         return None
@@ -814,7 +824,7 @@ def display(state, folder_summary=None):
         lines.append('Deleting previously uploaded exclusions from the destination now.')
         if matched is not None:
             lines.append(f'{matched:,} catalog paths match the exclusions; only remote copies are deleted.')
-    elif phase.startswith('retrying_') or phase in ('error', 'prune_paused'):
+    elif phase.startswith('retrying_') or phase in ('error', 'prune_paused', 'duplicates_paused', 'drive_preflight_paused'):
         lines.append('Awaiting a retry or updated job settings.')
         if status.get('error'):
             lines.append(f'Error: {status["error"]}')
@@ -827,6 +837,9 @@ def display(state, folder_summary=None):
     if folder_summary:
         lines.extend(['', *folder_summary])
     lines.extend(['', *route_lines(status)])
+    if status.get('drive_delete'):
+        lines.append('Drive prunes: ' + ('moved to Drive trash' if status['drive_delete'] == 'trash'
+                                         else 'permanently deleted'))
     skipped = skipped_at_source_text(status.get('source_omitted'))
     if skipped:
         lines.append(skipped)
@@ -1128,6 +1141,11 @@ def main():
         _, uploads, deletions = recent_files(state / 'rclone.log', count,
                                              quarantine.absorbed_lines(state))
         selected = uploads if args.history is not None else deletions
+        if args.deletions is not None:
+            saved = json.loads((state / 'status.json').read_text())
+            if saved.get('drive_delete'):
+                print('Drive prunes: ' + ('moved to Drive trash' if saved['drive_delete'] == 'trash'
+                                         else 'permanently deleted'))
         if selected:
             print('\n'.join(f'{when}  {name}' for when, name in selected))
         else:

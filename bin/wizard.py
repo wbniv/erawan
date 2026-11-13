@@ -261,17 +261,17 @@ def choose_mode(values):
 
 
 def choose_provider(values):
-    if values.get('provider') in ('r2', 's3', 'local', 'remote', 'docker', 'ssh') and values.get('provider_fixed'):
+    if values.get('provider') in ('r2', 's3', 'local', 'remote', 'docker', 'ssh', 'gdrive') and values.get('provider_fixed'):
         return
-    current = {'r2': '1', 's3': '2', 'local': '3', 'remote': '4', 'docker': '5', 'ssh': '6'}.get(values.get('provider'), '1')
+    current = {'r2': '1', 's3': '2', 'local': '3', 'remote': '4', 'docker': '5', 'ssh': '6', 'gdrive': '7'}.get(values.get('provider'), '1')
     selection = interactive_menu('1/7 · Choose destination',
                                  ['Cloudflare R2', 'AWS S3', 'Mounted local drive or card',
                                   'Existing rclone remote (SFTP, SMB, WebDAV, FTP, …)',
                                   'Docker container path (running container)',
-                                  'Linux machine over SSH (rsync)'],
+                                  'Linux machine over SSH (rsync)', 'Google Drive'],
                                  int(current) - 1)
     if selection is not None:
-        chosen = ('r2', 's3', 'local', 'remote', 'docker', 'ssh')[selection]
+        chosen = ('r2', 's3', 'local', 'remote', 'docker', 'ssh', 'gdrive')[selection]
         if values.get('provider') not in (None, chosen):
             for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount'):
                 values.pop(key, None)
@@ -280,7 +280,7 @@ def choose_provider(values):
                                    'local': 'mounted local storage',
                                    'remote': 'existing rclone remote',
                                    'docker': 'Docker container path',
-                                   'ssh': 'Linux machine over SSH'}[chosen], 'good')
+                                   'ssh': 'Linux machine over SSH', 'gdrive': 'Google Drive'}[chosen], 'good')
         return
     heading(1, 'Choose destination')
     say('  1  ' + ('●' if current == '1' else '○') + ' Cloudflare R2',
@@ -295,8 +295,12 @@ def choose_provider(values):
         'heading' if current == '5' else None)
     say('  6  ' + ('●' if current == '6' else '○') + ' Linux machine over SSH (rsync)',
         'heading' if current == '6' else None)
+    say('  7  Google Drive')
     while True:
-        choice = ask('Destination (1/2/3/4/5/6)', current).lower()
+        choice = ask('Destination (1/2/3/4/5/6/7)', current).lower()
+        if choice in ('7', 'gdrive', 'google'):
+            values['provider'] = 'gdrive'
+            return
         if choice in ('1', 'r2', 'cloudflare'):
             if values.get('provider') not in (None, 'r2'):
                 for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount'):
@@ -321,7 +325,7 @@ def choose_provider(values):
         if choice in ('6', 'ssh', 'rsync'):
             values['provider'] = 'ssh'
             return
-        say('  ✗ Choose 1–6 for R2, S3, local, rclone remote, Docker, or SSH.', 'bad')
+        say('  ✗ Choose 1–7 for R2, S3, local, rclone, Docker, SSH, or Google Drive.', 'bad')
 
 
 def valid_bucket(bucket, provider):
@@ -386,10 +390,17 @@ def choose_local_destination(values):
 def choose_remote_destination(values):
     heading(2, 'Existing rclone remote')
     known = remote_names()
+    if values.get('provider') == 'gdrive':
+        known = [name for name in drive_remotes()
+                 if destination_error(name + ':erawan-backup') is None]
+        if not known:
+            name = configure_drive_remote(access='app-files')
+            known = [name] if name else []
     if not known:
         say('  ✗ No configured rclone remotes. Configure one with rclone config first.', 'bad')
         raise RetryStep()
-    labels = [f'{name}:  {backend_type(name + ":").upper() or "UNKNOWN"}'
+    labels = [f'{name}:  {backend_type(name + ":").upper() or "UNKNOWN"}' +
+              (f' ({drive_scope(name) or "drive"})' if backend_type(name + ':') == 'drive' else '')
               for name in known]
     selected = known.index(values['remote']) if values.get('remote') in known else 0
     choice = interactive_menu('2/7 · Configured rclone remote', labels, selected)
@@ -401,6 +412,12 @@ def choose_remote_destination(values):
     kind = backend_type(remote + ':')
     say(f'  ✓ {remote}: uses the {kind.upper()} backend.', 'good')
     say('  Listing, reading, writing, and full-content readback depend on server permissions.')
+    if kind == 'drive':
+        scope = drive_scope(remote) or 'drive'
+        say(f'  Access: {scope}; 4 transfers, 8 checkers; checksum verification for local sources.')
+        say('  The job binds its folder ID and checks free space before copying.')
+        if scope != 'drive.file' and not yes_no('Full Drive access: use this remote?', False):
+            raise RetryStep()
     if kind == 'ftp':
         say('  ⚠ FTP has no backend checksum; use full-content verification.', 'warn')
     root = remote + ':'
@@ -422,6 +439,17 @@ def choose_remote_destination(values):
         if issue:
             say(f'  ✗ {issue}', 'bad')
             continue
+        if kind == 'drive':
+            import drive_dest
+            try:
+                existing = drive_dest.preview_inventory(dest)
+                if existing:
+                    say('  ⚠ This folder already contains files. Ownership by Erawan is not established.', 'warn')
+                free = drive_dest.free_bytes(dest)
+                say(f'  Drive free space: {free if free is not None else "unknown"} bytes.')
+            except (OSError, RuntimeError, ValueError) as exc:
+                say(f'  ✗ {exc}', 'bad')
+                raise RetryStep() from exc
         values['dest'] = dest
         say(f'  ✓ Destination: {dest}', 'good')
         return
@@ -483,7 +511,7 @@ def choose_destination(values):
     provider = values['provider']
     if provider == 'local':
         return choose_local_destination(values)
-    if provider == 'remote':
+    if provider in ('remote', 'gdrive'):
         return choose_remote_destination(values)
     if provider == 'docker':
         return choose_docker_destination(values)
@@ -591,11 +619,13 @@ def drive_remotes():
     return [name for name in remote_names() if backend_type(name + ':') == 'drive']
 
 
-def configure_drive_remote():
+def configure_drive_remote(access='read-only'):
     """Ask the setup questions and run ``erawan drive configure``; the new name or None."""
     say('  No Google Drive remote is configured.')
-    say('  Erawan reads a Drive source and never writes to it, so the new')
-    say('  remote asks Google for read-only access (scope drive.readonly).')
+    if access == 'read-only':
+        say('  This source remote asks Google for read-only access (drive.readonly).')
+    else:
+        say('  This destination uses drive.file: files authorized for this Google API client.')
     existing = remote_names()
     while True:
         name = ask('Remote name', 'gdrive')
@@ -606,8 +636,11 @@ def configure_drive_remote():
         else:
             break
     command = [sys.executable, str(PROJECT / 'bin/configure_drive.py'), '--name', name]
+    if access != 'read-only':
+        command += ['--access', access]
     while True:
-        kind = ask('Which Drive? (my-drive/shared-drive)', 'my-drive').lower()
+        kind = ('my-drive' if access == 'app-files' else
+                ask('Which Drive? (my-drive/shared-drive)', 'my-drive').lower())
         if kind in ('my-drive', 'shared-drive'):
             break
         say('  ✗ Enter my-drive or shared-drive.', 'bad')
@@ -864,7 +897,7 @@ def choose_job(values):
     else:
         values['advanced'] = False
         values['options'] = {}
-    dest = (values['dest'] if values['provider'] in ('local', 'remote', 'docker', 'ssh') else
+    dest = (values['dest'] if values['provider'] in ('local', 'remote', 'docker', 'ssh', 'gdrive') else
             f"{values['remote']}:{values['bucket']}/{values['prefix']}")
     try:
         if values['provider'] == 'ssh':
@@ -1121,10 +1154,12 @@ def effective_verification(values, mode):
     source = values.get('source', '')
     provider = values['provider']
     # The provider fixes the type for these; other choices are read from the destination.
-    known = {'r2': 's3', 's3': 's3', 'ssh': '', 'docker': 'docker', 'local': 'local'}.get(provider)
+    known = {'r2': 's3', 's3': 's3', 'ssh': '', 'docker': 'docker', 'local': 'local', 'gdrive': 'drive'}.get(provider)
     return endpoint_defaults.verification_mode(
         mode, dest=values.get('dest', ''), dest_type=known,
-        source_remote=is_remote(source) or is_docker(source), local_mount=provider == 'local')
+        source_remote=(is_remote(source) or (is_docker(source) and
+                       (known or backend_type(values.get('dest', ''))) != 'drive')),
+        local_mount=provider == 'local')
 
 
 def is_s3(values):
@@ -1225,7 +1260,7 @@ def choose_verification(values):
         say('  ✗ FTP has no backend hashes; choose Full content or Size only.', 'bad')
         current = 'content'
     effective = effective_verification(values, mode)
-    if effective == 'hash' and values['provider'] == 'remote':
+    if effective == 'hash' and values['provider'] in ('remote', 'gdrive') and backend_type(values.get('dest', '')) != 'drive':
         say('  ⚠ This backend may have no common hash; choose content for a full readback.', 'warn')
     say(f'  Effective verification: {effective}', 'good' if effective == 'content' else 'warn')
     if effective in ('none', 'size', 'hash') or is_remote(values.get('source', '')) or is_docker(values.get('source', '')):
@@ -1253,7 +1288,8 @@ def probe_write(dest):
             if result is None or result.returncode or result.stdout != payload:
                 issue = 'Test readback failed or differed from the uploaded bytes.'
     finally:
-        result = run_command(['rclone', 'deletefile', key], timeout=45)
+        result = run_command(['rclone', 'deletefile', key] +
+                             (['--drive-use-trash=false'] if backend_type(key) == 'drive' else []), timeout=45)
         if result is None or result.returncode:
             issue = f'{issue or "Test object cleanup failed."} Could not confirm cleanup of {key}'
     return issue
@@ -1338,12 +1374,12 @@ def verify(values):
         values['failures'] = failures
         return
     settings = remote_settings(values['remote'])
-    if (values['provider'] != 'remote' and
+    if (values['provider'] not in ('remote', 'gdrive') and
             not provider_matches(values['provider'], settings)) or not settings:
         failures.append('The selected rclone remote is missing or uses a different provider.')
     for failure in failures:
         say(f'  ✗ {failure}', 'bad')
-    if settings and values['provider'] == 'remote':
+    if settings and values['provider'] in ('remote', 'gdrive'):
         say(f"  ✓ {values['remote']} is configured as {settings.get('type', 'remote').upper()}.", 'good')
     elif settings and provider_matches(values['provider'], settings):
         say(f"  ✓ {values['remote']} is configured for " +
@@ -1357,7 +1393,7 @@ def verify(values):
                 'good' if sts and sts.returncode == 0 else 'warn')
         else:
             say('  ⚠ AWS CLI is unavailable; named-profile identity check skipped.', 'warn')
-    if not failures and values['provider'] == 'remote':
+    if not failures and values['provider'] in ('remote', 'gdrive'):
         # A new job may name a directory that has not been created yet. Find a
         # listable ancestor without writing to the selected destination.
         candidate = values['dest']
@@ -1713,7 +1749,7 @@ def main():
     parser = argparse.ArgumentParser(prog='erawan wizard', description=__doc__)
     parser.add_argument('--color', choices=('auto', 'always', 'never'), default='auto',
                         help='terminal color (default: auto, respecting NO_COLOR)')
-    parser.add_argument('--destination', choices=('r2', 's3', 'local', 'remote', 'docker', 'ssh'),
+    parser.add_argument('--destination', choices=('r2', 's3', 'local', 'remote', 'docker', 'ssh', 'gdrive'),
                         help='choose a destination without the first menu')
     parser.add_argument('--workflow', choices=('backup', 'consolidate', 'duplicates'),
                         help='choose backup setup, directory comparison and consolidation, '
