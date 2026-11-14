@@ -40,9 +40,9 @@ Drive-specific destination behaviour lives in one new module, `bin/drive_dest.py
 - [x] Persist upload backoff in `drive-upload-limit.json`; restarting preserves the deadline. Save confirmed attribute-copy events on an upload-limit stop as on a run-window stop.
 - [x] Estimate remaining storage by subtracting matching local/Docker sizes and MD5s. Remote-source estimates stay conservative. Unknown quota is allowed; a failed quota query is not treated as unknown.
 - [x] Run write-side measurements on an explicitly approved disposable account/folder. Run on 2026‑11‑13 against Will's own account with an app-files (`drive.file`) remote, at his choice; results are under **Verification**. The new isolated write suite is `tests/test_drive_dest_live.py`; existing source measurements remain in `tests/test_drive_live.py`.
-- [ ] Confirm W‑1 isolation with a separate client/app authorization and W‑9 revision quota effects. Neither can be inferred from a successful upload. Partly done 2026‑11‑13: the app-files remote lists none of the account's existing files, including a folder another application created (verification step 4). Isolation between two remotes that share one client, and W‑9, are still unmeasured.
+- [ ] Confirm W‑1 isolation with a separate client/app authorization and W‑9 revision quota effects. Neither can be inferred from a successful upload. Partly done 2026‑11‑13: the app-files remote lists none of the account's existing files, including a folder another application created (verification step 4). W‑9 was measured on 2026‑11‑14 (step 5). Isolation between two remotes that share one client is still unmeasured.
 
-Live verification ran on 2026‑11‑13 (steps 3 to 12 and 14 under **Verification**). One gap remains: W‑9 (revision quota) is unmeasured. The wizard step passed on 2026‑11‑14. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
+Live verification ran on 2026‑11‑13 (steps 3 to 12 and 14 under **Verification**). W‑9 (revision quota) was measured by hand on 2026‑11‑14; see step 5. The wizard step passed on 2026‑11‑14. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
 
 ### Phase 0: measure rclone against a disposable Drive
 
@@ -301,6 +301,16 @@ PASS — offline tests include actual local-rclone transfer and checksum verific
     ```
 
     **FAIL as written: W‑9 is not measured.** `rclone backend query` returns no `quotaBytesUsed`, so whether an overwritten file's old revision counts against quota is still unknown. W‑1 to W‑8 pass. Three differences from the step as written: the write suite is `tests/test_drive_dest_live.py`; W‑10 is recorded under **Implementation corrections** from rclone's source and is not printed by the suite; and the first run failed in the duplicate case. The cause was the test, not Erawan: with rclone 1.75.1 an upload, a server-side copy and `backend copyid` each replace an existing file of the same name, with or without `--no-check-dest`. Only a server-side `moveto` with `--no-check-dest` leaves two files of one name, and the test now makes its duplicates that way.
+
+    W‑9 was then measured by hand on 2026‑11‑14, by asking the Drive API directly with the remote's own token (never printed). A 64&nbsp;MiB file was uploaded to `erawan-write-fixture-w9`, overwritten with different content of the same size, and removed afterwards with the trash bypassed:
+
+    ```text
+    file: size 67108864 quotaBytesUsed 67108864 version 2
+    revisions: [('67108864', False, '2026-11-14T02:25:21.061Z'), ('67108864', False, '2026-11-14T02:30:42.578Z')]
+    rclone about, used: before 75150200202; after first upload 75217309066; after overwrite 75217309066
+    ```
+
+    **W‑9 measured: Drive keeps the replaced content as a revision (not marked keep-forever), and it is not charged to the file.** `quotaBytesUsed` equals the current size alone, with two 64&nbsp;MiB revisions present. The account's used figure also did not rise on the overwrite, but that figure lags (it had not fallen several minutes after the file was deleted), so it is supporting evidence only. Measured once, minutes after the overwrite; whether Google charges revisions later was not observed. The suite still skips W‑9, because rclone exposes no per-file quota. The plan preview's wording, "retained revisions can consume storage", is left as it is: it errs on the cautious side.
 6. Preview a small local job: `erawan backup plan tests/fixtures erawan-test-drive-dest:erawan-dest-check`. The summary shows Drive free space, the daily limit line, the trash line, `4 transfers, 8 checkers` and checksum verification.
 
 
