@@ -1,7 +1,7 @@
 ---
 title: "Erawan v6: compact setup and looping demos"
 date: 2026-11-14
-status: Proposed; high-fidelity mockups included
+status: Implemented and deployed; high-fidelity mockups included
 ---
 
 # Erawan v6 · fit the demo on screen and let it play
@@ -20,7 +20,7 @@ The workflow heading and four scenario chips stay at the top. The input illustra
 
 ### Phone example · backup gallery
 
-![Full 390 px phone mockup with the compact backup gallery, complete Photos-to-Archive command in an amber monospace terminal panel with title bar, and captured Erawan backup terminal.](2026-11-14-erawan-landing-page-visual-plan-v6/mobile-backup.svg)
+![Full 390 px phone mockup with the compact backup gallery, complete Photos-to-Archive command wrapped into three amber monospace lines in a terminal panel, and captured Erawan backup terminal.](2026-11-14-erawan-landing-page-visual-plan-v6/mobile-backup.svg)
 
 ### Phone example · successful partial copy
 
@@ -28,7 +28,7 @@ The workflow heading and four scenario chips stay at the top. The input illustra
 
 On phones, keep the same reading order in one compact stack. Combine source and destination into one summary line where possible; keep any useful filenames as a short, legible strip beneath it. Give the terminal the full card width. Do not place a scrolling input column beside it or move the terminal below a long description.
 
-The screenshot showed the command ending at a continuation slash while its next line was missing or outside the visible panel. Treat that as a display bug: never truncate a command at the edge of the viewport. Wrap the complete command at spaces into readable lines; when showing it as terminal input, use valid shell continuation backslashes. At narrower widths, increase the command panel height to fit all lines and let long arguments wrap at safe whitespace. The phone mockups show the entire panel in context for both the consolidate command and the longer backup command. Use amber monospace text on a dark navy terminal background, with a small terminal title bar. Do not add a Copy command button.
+The screenshot showed the command ending at a continuation slash while its next line was missing or outside the visible panel. Treat that as a display bug: never truncate a command at the edge of the viewport. Render it as one complete command string and let it wrap naturally at spaces; do not add continuation slashes to visual-only line wraps. At narrower widths, allow the panel enough height for the wrapped command, with long unbreakable paths allowed to wrap at punctuation. The phone mockups show the entire panel in context, using three concise lines for the longer backup command. Use amber monospace text on a dark navy terminal background, with a small terminal title bar. Do not add a Copy command button.
 
 ## Crop the real terminal frame
 
@@ -44,13 +44,19 @@ Treat each workflow card as one gallery, in the existing scenario order: B01 →
 
 Use one timer for the active gallery. An `IntersectionObserver` controls it: play when at least 25% of its terminal frame is visible; pause immediately when it falls below that threshold, the page is hidden, or the tab loses visibility. On re-entry, continue from the paused frame rather than restart. This prevents background work and keeps each workflow at a coherent point while the visitor reads elsewhere. Do not run a second gallery's timer while it is offscreen.
 
-The four scenario chips remain usable to choose a starting example. A manual choice pauses automatic rotation while that card remains visible, then resumes from the chosen example after its captured ending. Remove Play, Pause, Next, Restart, timeline, and playback-position controls from the visitor-facing card. Keep one subtle “Auto-playing 1 of 4” status so motion has an explanation. Honor `prefers-reduced-motion`: show the chosen first frame without automatic changes and keep a transcript with the recorded sequence available.
+The four scenario chips remain usable to choose a starting example. A manual choice pauses rotation while that card remains visible, then continues from the chosen example after its captured ending. Remove Play, Pause, Next, Restart, timeline, and playback-position controls from the visitor-facing card. Keep one subtle “Example 1 of 4 · cycles while visible” status to explain the motion. Honor `prefers-reduced-motion`: show the chosen first frame without automatic changes and keep a transcript with the recorded sequence available.
 
 ## Compact input and command content
 
 Keep the visual source/destination relationship in the demo, in a single compact diagram. Preserve KEEP/FROM distinctions, conflict markers, and representative filenames when they explain the example. Show full location strings on larger screens; on narrow screens shorten display labels while retaining full paths in the command.
 
-Show only the command associated with the current scenario at the top of the card. For workflows with multiple commands, update that same panel when the capture reaches a different command. Render the complete command as terminal input, wrapping at spaces and using valid shell continuation (`\\`) where the displayed lines break. Do not add a copy button or repeat the run and watch commands in two terminal sections above the terminal output.
+Show only the command associated with the current scenario at the top of the card. For workflows with multiple commands, update that same panel when the capture reaches a different command. Keep the full command as a single string and allow natural visual wrapping at spaces. Do not add visual continuation marks, a copy button, or a second command panel above the terminal output.
+
+## Implementation record · 14 November 2026
+
+Implemented in the indri.studio Astro site: `src/components/ErawanSimulation.astro`, `src/pages/apps/erawan/index.astro`, and `src/styles/global.css`. The shared simulation now uses a compact source/destination strip, one amber monospace command panel, and a cropped terminal viewport sized from each scenario gallery. Scenario frames and all four examples cycle while the terminal is at least 25% visible; playback pauses offscreen, when the tab is hidden, and for reduced-motion preferences. The consolidation gallery opens on C05's successful partial-copy result.
+
+The production build completed with 180 pages. Wrangler deployed version `71d0f77e-3813-4eee-9962-c32803a2d84e`; the live page is [indri.studio/apps/erawan](https://indri.studio/apps/erawan/). Browser checks at the listed desktop and phone widths remain to be recorded.
 
 ## Build sequence
 

@@ -46,7 +46,7 @@ def mockup(mobile, backup=False):
         pieces.extend([txt(32,34,'INDRI',21,'#1c2510',700),box(0,0,width,48,ACCENT,radius=0)])
     y=32 if mobile else 88
     heading='BACK UP & WATCH' if backup else 'COMPARE & CONSOLIDATE'
-    subheading='Photos to USB · automatic replay' if backup else 'Four examples · automatic replay'
+    subheading='From command to result'
     pieces += [txt(pad,y,heading,12,MUTED,700),txt(pad,y+28,subheading,20,INK,700)]
     y+=43
     labels=(['Photos→USB','Overnight','SFTP','Resume'] if backup else ['Old laptop','Scattered photos','Partial copy','Conflicting files'])
@@ -56,19 +56,19 @@ def mockup(mobile, backup=False):
         active=i==selected
         x=pad+i*(chip+gap); pieces.append(box(x,y,chip,38,ACCENT if active else ROW,radius=5))
         pieces.append(txt(x+7,y+24,f'{i+1} {label}',11,'#1c2510' if active else INK,700 if active else 400))
-    pieces.append(txt(pad,y+59,f'Auto-playing {selected+1} of 4 · loops through this section',12,MUTED)); y+=75
+    pieces.append(txt(pad,y+59,f'Example {selected+1} of 4 · cycles while visible',12,MUTED)); y+=75
     if mobile:
         input_label='📁 Photos  →  💾 Archive/Photos' if backup else '📁 KEEP /demo/KEEP  →  FROM /demo/FROM'
         pieces += [box(pad,y,inner,38),txt(pad+10,y+24,input_label,13,INK)]; y+=44
         if backup:
-            command_lines=['$ erawan backup run \\', '    /demo/Photos \\', '    /demo/Archive/Photos \\', '    --job demo-b01 \\', '    --verify-mode content']
-            box_h=98; first_y=29
+            command_lines=['$ erawan backup run /demo/Photos', '  /demo/Archive/Photos --job demo-b01', '  --verify-mode content']
+            box_h=72; first_y=29
         else:
-            command_lines=['$ erawan directories consolidate \\', '    --keep /demo/KEEP \\', '    --from /demo/FROM']
-            box_h=68; first_y=29
+            command_lines=['$ erawan directories consolidate', '  --keep /demo/KEEP --from /demo/FROM']
+            box_h=58; first_y=29
         pieces.append(box(pad,y,inner,box_h,'#101a29'))
         pieces.extend([txt(pad+9,y+15,'●',7,'#e66b76'),txt(pad+19,y+15,'●',7,'#eab94e'),txt(pad+29,y+15,'●',7,'#54c99a'),terminal_txt(pad+43,y+15,'COMMAND',8,'#aab8c8')])
-        pieces.extend(terminal_txt(pad+9,y+first_y+i*14,line) for i,line in enumerate(command_lines))
+        pieces.extend(terminal_txt(pad+9,y+first_y+i*14,line,10) for i,line in enumerate(command_lines))
         y+=box_h+6
     else:
         half=(inner-8)/2
