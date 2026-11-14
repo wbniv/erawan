@@ -31,7 +31,8 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 
-- [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Live steps 3–12 and 14 pass on an app-files remote (2026‑11‑13). Left: step 13 (wizard, needs Will) and W‑9 revision quota, unmeasured (step 5). [plan](docs/plans/2026-11-12-google-drive-destination.md)
+- [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Live steps 3–12 and 14 pass on an app-files remote (2026‑11‑13). Step 13 passes (2026‑11‑14). Left: W‑9 revision quota, unmeasured (step 5). [plan](docs/plans/2026-11-12-google-drive-destination.md)
+- [T2] **The wizard's printed `plan` preview fails when another job has the same source and destination.** It carries no `--job`, so `backup plan` stops with `Several jobs use this source and destination; pass --job NAME`. Found 2026‑11‑14 in step 13 of the [Drive destination plan](docs/plans/2026-11-12-google-drive-destination.md).
 
 ## Watch
 

@@ -42,7 +42,7 @@ Drive-specific destination behaviour lives in one new module, `bin/drive_dest.py
 - [x] Run write-side measurements on an explicitly approved disposable account/folder. Run on 2026‑11‑13 against Will's own account with an app-files (`drive.file`) remote, at his choice; results are under **Verification**. The new isolated write suite is `tests/test_drive_dest_live.py`; existing source measurements remain in `tests/test_drive_live.py`.
 - [ ] Confirm W‑1 isolation with a separate client/app authorization and W‑9 revision quota effects. Neither can be inferred from a successful upload. Partly done 2026‑11‑13: the app-files remote lists none of the account's existing files, including a folder another application created (verification step 4). Isolation between two remotes that share one client, and W‑9, are still unmeasured.
 
-Live verification ran on 2026‑11‑13 (steps 3 to 12 and 14 under **Verification**). Two gaps remain: W‑9 (revision quota) is unmeasured, and the wizard step was not run. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
+Live verification ran on 2026‑11‑13 (steps 3 to 12 and 14 under **Verification**). One gap remains: W‑9 (revision quota) is unmeasured. The wizard step passed on 2026‑11‑14. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
 
 ### Phase 0: measure rclone against a disposable Drive
 
@@ -406,7 +406,28 @@ PASS — offline tests include actual local-rclone transfer and checksum verific
 13. Open the wizard, `erawan wizard`, choose **Google Drive** as the destination and the test remote. The printed `plan` and `run` commands match steps 6 and 7.
 
 
-    **NOT RUN.** The wizard is interactive and was not driven in this pass; `gdrive-backup` is ready for it.
+    ```text
+    ✓ Remote listing works: gdrive-backup:
+    ⚠ The destination does not exist yet; creation permission is untested.
+    Run optional write probe? (y/N) [no]:
+    Erawan wizard · 8/8 · Review and print command
+    Source          /home/will/erawan/tests/fixtures
+    Destination     gdrive-backup:erawan-dest-check
+    Job             drive-dest-wizard
+    Exclusions      /home/will/drive-dest-wizard.exclude
+    State           /home/will/.local/state/erawan/drive-dest-wizard
+    Verification    hash (auto)
+    ✓ Ready to run after the read-only endpoint check.
+    # Read-only action preview
+    ./bin/erawan backup plan --source /home/will/erawan/tests/fixtures --dest gdrive-backup:erawan-dest-check --exclude-file /home/will/drive-dest-wizard.exclude
+    # Run command
+    ./bin/erawan backup run --job drive-dest-wizard \
+      --source /home/will/erawan/tests/fixtures \
+      --dest gdrive-backup:erawan-dest-check \
+      --exclude-file /home/will/drive-dest-wizard.exclude
+    ```
+
+    **PASS** (2026‑11‑14), transcribed from Will's screenshot of his own run. The commands name the same source and destination as steps 6 and 7; they differ in the `--source`/`--dest` form, the wizard's own job name and `--exclude-file`, and the run command leaves out `--accept-fidelity-loss`, as the wizard explains above it. The printed `plan` command was then run and exited 0 with the same Drive lines as step 6. It first failed with `Several jobs use this source and destination; pass --job NAME`, because the two job states left by steps 7 and 14 named the same pair; they were removed. The printed preview carries no `--job`, so it fails whenever an earlier job shares its source and destination; that is tracked in `TODO.md`.
 14. Remove the fixture folder permanently: `rclone purge --drive-use-trash=false erawan-test-drive-dest:erawan-dest-check`, then `rclone lsf --drive-trashed-only -R erawan-test-drive-dest: | wc -l` prints 0.
 
 
