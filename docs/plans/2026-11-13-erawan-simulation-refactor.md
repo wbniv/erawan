@@ -1,10 +1,12 @@
 ---
 title: "Erawan v4 simulations: one data record per situation, one module per family"
 date: 2026-11-13
-status: Implemented on branch erawan/sim-refactor in indri.studio; verification below is open until merged and deployed
+status: Superseded and abandoned 2026‑11‑14. The player this refactored was replaced on main by terminal replays (v0.1.301); the branch is deleted. The guard in the last section replaced it.
 ---
 
 # Erawan simulations: code and data refactor
+
+> **Superseded.** On 2026‑11‑14 another change replaced the stage-and-review-gate player with recorded terminal replays (`erawan-replays.json`, indri.studio v0.1.301). Nothing here was merged; branch `erawan/sim-refactor` (781d5bc) was deleted with Will's go. The golden-master comparison found 17 of 179 states different before the replacement landed, and that difference was never explained. What remains useful is the last section.
 
 ## Context
 
@@ -62,3 +64,7 @@ No visible surface: the page must look and behave exactly as before. The check i
 2. Run `verify-live-sims.py` ([v4 bundle](2026-11-12-erawan-landing-page-visual-plan-v4/verify-live-sims.py)) against the local build: all 12 situations play to the gate or the end; the C16 filename gate, D keeper select and D03 intent select change the outcome. **Open.**
 3. Reduced motion and no-JavaScript still behave as in v4. **Open.**
 4. After deploy, step 2 again against the live page. **Open.**
+
+## What replaced it: a drift guard
+
+The replay component has no family branches, so there was nothing to split, and its data is recorded output, so merging page prose into it would risk being overwritten. The only shared facts are each situation's `id`, `family` and `title`. `src/lib/erawanSituations.mjs` checks them at build time from `index.astro`: an id on only one side, or in a different family, fails the build; a title difference warns. Tests: `tests/erawan-situations.test.mjs` (5 pass). On the real data it reports no errors and one warning: B06 is "One server to another" on the page and "One SFTP server to another" in the replays.
