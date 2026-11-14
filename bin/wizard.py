@@ -1536,6 +1536,10 @@ def plan_command(values):
         options += (['--state-dir', values['state_dir']] if values.get('state_dir') else
                     ['--job', values['job']])
     else:
+        # Name the new job, as the run command does: without it the preview
+        # looks up jobs by source and destination and fails when several match.
+        options += (['--state-dir', values['state_dir']] if values.get('state_dir') else
+                    ['--job', values['job']])
         options += ['--source', values['source'], '--dest', values['dest'],
                     '--exclude-file', values['exclude']]
         if values.get('drive_docs'):

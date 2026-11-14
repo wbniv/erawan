@@ -56,7 +56,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --drive-docs " skip|export" ]
 .br
 .B erawan backup plan
-.RI [ SOURCE " DEST" | --job " NAME" | --state-dir " DIR" ]
+.RI [ SOURCE " DEST" " [ --job " NAME " | --state-dir " DIR " ]" | --job " NAME" | --state-dir " DIR" ]
 .RI [ --drive-docs " skip|export" ]
 .RI [ --verify-mode " auto|size|hash|content" | --no-verify ]
 .RI [ --delete-source-after-verify | --no-delete-source-after-verify ]
@@ -277,6 +277,9 @@ Read a proposed source or an existing job without writing state or endpoint
 files. Print action counts, selected verification mode, and tab-separated
 per-file actions sorted by size. Verification and source-deletion flags can
 preview proposed settings for an existing job without changing its saved state.
+With SOURCE DEST, --job NAME or --state-dir DIR names the new job (as for
+backup run) and no saved state is read, so other jobs on the same source and
+destination do not affect the preview.
 Remote equality and destination deletion decisions are provisional. Use
 --limit 0 to list every action row. Missing source files in older catalogs
 are shown separately.

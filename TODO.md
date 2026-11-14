@@ -32,7 +32,6 @@ Check conformance with `task todo:lint`.
 - [ ] **Add Erawan to biohack.net.**
 
 - [verify T4] **Google Drive as a backup destination** — implemented: writable setup, wizard, folder binding, duplicate review/cleanup, quota checks, upload-limit waits, trash controls and checksum verification. Live steps 3–12 and 14 pass on an app-files remote (2026‑11‑13). Step 13 passes (2026‑11‑14). Left: W‑9 revision quota, unmeasured (step 5). [plan](docs/plans/2026-11-12-google-drive-destination.md)
-- [T2] **The wizard's printed `plan` preview fails when another job has the same source and destination.** It carries no `--job`, so `backup plan` stops with `Several jobs use this source and destination; pass --job NAME`. Found 2026‑11‑14 in step 13 of the [Drive destination plan](docs/plans/2026-11-12-google-drive-destination.md).
 
 ## Watch
 
@@ -47,6 +46,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
+- ✅ 2026‑11‑14 — [wizard-plan-preview] The wizard's `plan` preview now carries `--job`/`--state-dir`; `backup plan SOURCE DEST` accepts them. See [plan](docs/plans/2026-11-12-google-drive-destination.md).
 - [x] **Verify own-client Google Drive setup** — real-account client reuse passed on 2026-11-13; fresh tokens and all 8 fixture files verified. The separate 7-day Testing-expiry check remains unrun as documented. [plan](docs/plans/2026-11-12-google-drive-source.md#verification-own-client)
 
 - [x] **Publish Erawan on indri.studio**, with its landing page and background selector. [Live page](https://indri.studio/apps/erawan/) · [Plan](docs/plans/2026-11-12-erawan-landing-page.md).

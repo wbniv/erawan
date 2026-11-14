@@ -431,7 +431,7 @@ def main():
                                'transfers', 'chunk_size', 'upload_concurrency',
                                'rsync_inplace', 'ssh_compress', 'drive_delete', 'checkers')
                               if options.get(key) is not None}
-        elif args.source is not None and args.dest is not None and args.job is None and args.state_dir is None:
+        elif args.source is not None and args.dest is not None:
             source = source_from_location(args.source, drive_docs=args.drive_docs)
             destination = args.dest
             exclusions = args.exclude_file.expanduser().resolve() if args.exclude_file else Path('/dev/null')
@@ -445,7 +445,11 @@ def main():
             delete_source = bool(args.delete_source_after_verify)
             verification_mode = args.verify_mode or 'auto'
             quarantine_days = None
-            job = BACKUP.automatic_job_name(source, destination)
+            # A named job is the new job's own name, as for `backup run`; it never
+            # selects saved state, so other jobs on this pair cannot change the preview.
+            job = (BACKUP.resolve_state_dir(args.state_dir, args.job).name
+                   if args.job is not None or args.state_dir is not None
+                   else BACKUP.automatic_job_name(source, destination))
             window_options = {}
         else:
             parser.error('Choose an existing --job/--state-dir, or provide SOURCE DEST')

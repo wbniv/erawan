@@ -144,6 +144,54 @@ class BackupSafetyTests(unittest.TestCase):
                                      capture_output=True, text=True, check=False)
             self.assertNotEqual(invalid.returncode, 0)
 
+    def test_new_job_preview_is_named_and_ignores_other_jobs_on_the_pair(self):
+        """The wizard's printed preview carries --job; other jobs on the pair never matter."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source'
+            source.mkdir()
+            (source / 'one.txt').write_text('one')
+            excludes = root / 'exclude.txt'
+            excludes.write_text('')
+            dest = 'r2:bucket/photos'
+            states = root / 'state' / 'erawan'
+            env = {**os.environ, 'XDG_STATE_HOME': str(root / 'state'),
+                   'RCLONE_CONFIG': str(root / 'rclone.conf')}
+            (root / 'rclone.conf').write_text(
+                '[r2]\ntype = s3\nprovider = Cloudflare\n')
+            command = [sys.executable, str(BIN / 'plan.py'), '--source', str(source),
+                       '--dest', dest, '--quarantine-days', '7']
+
+            def preview(*extra):
+                return subprocess.run(command + list(extra), capture_output=True,
+                                      text=True, check=False, env=env)
+
+            def bind(name):
+                (states / name).mkdir(parents=True)
+                BACKUP.bind_job(states / name, source, dest, excludes, False)
+
+            def quarantine_line(result):
+                return next(line for line in result.stderr.splitlines()
+                            if line.startswith('QUARANTINE'))
+
+            bind('older')
+            one = preview('--job', 'brand-new')
+            self.assertEqual(one.returncode, 0, one.stderr)
+            self.assertIn('.erawan-quarantine/brand-new', quarantine_line(one))
+            self.assertNotIn('older', quarantine_line(one))
+            bind('other')
+            self.assertEqual(preview().returncode, 2)
+            two = preview('--job', 'brand-new')
+            self.assertEqual(two.returncode, 0, two.stderr)
+            self.assertIn('.erawan-quarantine/brand-new', quarantine_line(two))
+            custom = preview('--state-dir', str(root / 'elsewhere' / 'mine'))
+            self.assertEqual(custom.returncode, 0, custom.stderr)
+            self.assertIn('.erawan-quarantine/mine', quarantine_line(custom))
+            self.assertFalse((states / 'brand-new').exists())
+            bad = preview('--job', 'no good')
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn('--job must contain only', bad.stderr)
+
     def test_existing_job_plan_uses_saved_catalog_with_new_verify_choice(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

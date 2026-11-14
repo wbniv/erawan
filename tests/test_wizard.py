@@ -180,7 +180,7 @@ class WizardTests(unittest.TestCase):
             plan_text = output.split('# Read-only action preview\n', 1)[1].splitlines()[0]
             plan = shlex.split(plan_text)
             self.assertEqual(Path(plan[0]).resolve(), BIN / 'erawan')
-            self.assertEqual(plan[1:4], ['backup', 'plan', '--source'])
+            self.assertEqual(plan[1:6], ['backup', 'plan', '--job', 'photos', '--source'])
             run_text = output.split('# Run command\n', 1)[1]
             command = shlex.split(run_text.replace('\\\n', ''))
             self.assertEqual(Path(command[0]).resolve(), BIN / 'erawan')
@@ -386,6 +386,17 @@ class WizardTests(unittest.TestCase):
             self.assertIn('--verify-mode hash', output.getvalue())
             self.assertIn('saved catalog and cursor', diagnostic.getvalue())
             self.assertEqual((state / 'all.nul').read_bytes(), b'one.txt\0')
+
+    def test_new_job_preview_names_the_job_or_state_dir_the_run_command_uses(self):
+        values = {'job': 'photos', 'source': '/data/photos', 'dest': 'r2:bucket/photos',
+                  'exclude': '/home/will/photos.exclude', 'require_mount': False}
+        plan = shlex.split(wizard.plan_command(values))
+        run = shlex.split(wizard.commands(values))
+        self.assertEqual(plan[plan.index('--job') + 1], run[run.index('--job') + 1])
+        self.assertNotIn('--state-dir', plan)
+        custom = shlex.split(wizard.plan_command({**values, 'state_dir': '/srv/state/photos'}))
+        self.assertEqual(custom[custom.index('--state-dir') + 1], '/srv/state/photos')
+        self.assertNotIn('--job', custom)
 
     def test_parent_workspace_commands_use_direct_entry_point(self):
         values = {'mode': 'resume', 'job': 'photos', 'source': '/data/photos',
