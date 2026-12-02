@@ -28,30 +28,27 @@
 </style>
 </head>
 <body>
-<header><h1>erawan backup from a phone: plan with an app selector, a run, a refusal</h1><span class="tag">MOCKUP: NOT SHIPPED</span></header>
+<header><h1>erawan backup from a phone: plan with an include list, a run, a refusal</h1><span class="tag">MOCKUP: NOT SHIPPED</span></header>
 <div class="grid">
 
-<div class="term tall"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup plan · --select flud:complete</b><span class="state s-ok">PLAN</span></div>
+<div class="term tall"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup plan · --include-from</b><span class="state s-ok">PLAN</span></div>
 <pre><span class="p">$</span> erawan backup plan \
     <span class="hl">adb://3A131FDJG005WF/storage/emulated/0/Download/torrents</span> \
     "/run/media/will/worktrees/Big Brother AU S17" \
-    --select flud:complete --exclude-file bb.exclude
+    --include-from done.txt
 
 <span class="b">Source</span>   📱 Pixel 8 Pro · adb over USB · <span class="ok">ready</span>
          /storage/emulated/0/Download/torrents   <span class="dim">(/sdcard normalised)</span>
 <span class="b">Dest</span>     💾 mounted ext4 · 159 GB free
 
-<span class="b">Selector flud:complete</span>  <span class="dim">Flud 2.2.11 resume data, 45 torrents</span>
-  <span class="ok">✓ complete</span>   16 files   11.19 GB   <span class="dim">every piece present</span>
-  <span class="warn">◐ partial</span>    14 files   11.00 GB   <span class="dim">skipped: reserved at full size,</span>
-                                     <span class="dim">0.0 %–54.5 % downloaded</span>
-  <span class="dim">· other</span>      15 files   <span class="dim">excluded by bb.exclude</span>
+<span class="b">Include list</span>  done.txt <span class="dim">(16 names, written by another tool)</span>
+  <span class="ok">✓ found</span>      16 files   11.19 GB
+  <span class="dim">· not listed</span> 30 files   <span class="dim">left on the phone, not copied</span>
+  <span class="err">✗ missing</span>     0 names   <span class="dim">(a listed name not on the phone would stop the plan)</span>
 
-  partial, largest first:
-    <span class="warn"> 54.5 %</span>  Big Brother AU S17E20 720p WEB H264-JFF      1074 MB
-    <span class="warn"> 45.7 %</span>  Big.Brother.AU.S17E03.720p.HEVC.x265         550 MB
-    <span class="warn"> 40.5 %</span>  Big.Brother.AU.S17E18.720p.HEVC.x265         585 MB
-    <span class="dim">  … 11 more  (--show-partial)</span>
+<span class="b">Partial guard</span>  <span class="ok">on</span> · 0 .part / .crdownload / .pending-* files skipped
+  <span class="dim">Erawan cannot tell a torrent's reserved, half-empty file from a</span>
+  <span class="dim">finished one. That is what the include list is for.</span>
 
 <span class="b">Copy</span>     16 files in 3 batches · pull -a · ~5 min at 37 MB/s
 <span class="b">Verify</span>   SHA‑256 on the phone (toybox) vs SHA‑256 of each copy
@@ -59,7 +56,7 @@
 
 Run it:
   erawan backup run adb://3A131FDJG005WF/… "…/Big Brother AU S17" \
-    --select flud:complete --exclude-file bb.exclude
+    --include-from done.txt
 </pre></div>
 
 <div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup watch · mid-run</b><span class="state s-run">RUNNING</span></div>

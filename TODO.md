@@ -32,7 +32,7 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 - [T2] **S3/R2 destinations can't choose a storage class.** Everything lands in R2 Standard ($0.015/GB‑mo); Infrequent Access ($0.01) suits backups, but retrieval fees and the 30‑day minimum interact with content verify and pruning. T2: mirrors `--chunk-size` end to end, plus plan warnings. [plan](docs/plans/2026-11-14-s3-storage-class.md)
-- [T5] **Android phones as Erawan endpoints (`adb://`), with a phone doctor and app‑aware selectors.** Proposal with option space, phases and mockups, waiting on Will’s answers to its four open questions; phase 1 then becomes T3. [plan](docs/plans/2026-12-02-android-phone-endpoints.md)
+- [T3] **Android phones as Erawan endpoints, phase 1: `adb://` read‑only source over USB, plus the `erawan phone list` doctor.** Will answered all four plan questions on 2026‑12‑02 (no Flud in Erawan, MTP in phase 5, keep the coordinator separate, phone destination is lower priority). T3: multi‑file work against a settled plan. [plan](docs/plans/2026-12-02-android-phone-endpoints.md)
 - [T2] **`erawan phone list` marks phones the device coordinator manages as hands‑off.** Read the coordinator's device list through its CLI (read‑only) and show those phones as "managed by the coordinator", never connected to. Will, 2026‑12‑02: the tools stay separate. T2: one read‑only lookup, after phase 1. [plan](docs/plans/2026-12-02-android-phone-endpoints.md)
 
 

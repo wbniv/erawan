@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** proposal, for review. Nothing built.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phase 1 is ready to build. Nothing built yet.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -9,7 +9,7 @@
 |---|---|---|
 | Drag and drop in Dolphin over MTP | A second MTP client (`go-mtpfs`) reset the session and the copy failed. MTP also drops timestamps. | One transport, chosen and owned by the job |
 | "Is USB debugging on?" took four round trips | The phone exposed only an MTP interface (USB `18d1:4ee1`), because Wireless debugging had been mistaken for USB debugging | `erawan phone list` says *"USB debugging is off: only file transfer offered"* |
-| All 30 episode files were full size; 16 were complete | Flud reserves files at full size, so size and mtime lie | An app‑aware selector: `--select flud:complete` |
+| All 30 episode files were full size; 16 were complete | Flud reserves files at full size, so size and mtime lie | `--include-from FILE`: an outside tool (torrent‑tv's `flud_status.py`) writes the list of finished files. Erawan stays app‑agnostic. |
 | Hand‑rolled `md5sum` on both ends | Easy to skip, easy to get wrong | Erawan's normal full SHA‑256 verification, hashed on the phone |
 | `find /sdcard` found nothing | `/sdcard` is a symlink and toybox `find` doesn't follow it | The endpoint normalises to `/storage/emulated/0` |
 
@@ -37,7 +37,7 @@ flowchart TB
     t --> sshp[SSH on the phone<br/>Termux sshd · works today via ssh://]
     job --> s{Selection}
     s --> paths[Paths + exclusion file<br/>as today]
-    s --> app[App‑aware selectors<br/>flud:complete · camera · downloads]
+    s --> incl[Include list from an outside tool<br/>--include-from FILE]
     s --> partial[Partial‑file guards<br/>.crdownload · .pending‑ · .part]
     job --> w{Trigger}
     w --> manual[Manual run]
@@ -57,16 +57,16 @@ flowchart TB
 
 ### Selection: knowing what is safe to take
 
-Phones are full of files that look finished and aren't. Selectors produce an **include list** that the job intersects with its exclusion file:
+Phones are full of files that look finished and aren't. **Erawan knows nothing about individual apps** (Will, 2026‑12‑02: no Flud in Erawan). It offers generic guards, plus an include list that any outside tool can write. The job intersects these with its exclusion file:
 
 | Selector | Source of truth | Example |
 |---|---|---|
-| `flud:complete` | Flud's libtorrent `.fastresume` + `.torrent` in `Android/data/com.delphicoder.flud.paid/files/`. A torrent is complete when every piece is present in the packed bitfield. | 16 of 30 Big Brother AU episodes on 2026‑12‑02 |
+| `--include-from FILE` | newline‑separated paths relative to the source, written by another tool. Erawan only checks that each path exists. | torrent‑tv's `flud_status.py --done-only --names` gave 16 of 30 Big Brother AU episodes on 2026‑12‑02 |
 | `partial-guard` (default on) | Suffixes `.crdownload`, `.part`, `.tmp`, and the `.pending-*` / `.trashed-*` prefixes used by MediaStore | Chrome downloads in progress, photos being written |
 | `camera` | `DCIM/Camera` with the `.pending-*` guard | phone photo backup |
-| `quiet:MINUTES` | file mtime older than N minutes (weak, a fallback only) | apps nobody has written a selector for |
+| `quiet:MINUTES` | file mtime older than N minutes (weak, a fallback only) | folders with no better signal |
 
-The Flud parser already exists as [`torrent-tv/tools/flud_status.py`](https://github.com/wbniv/torrent-tv/blob/main/tools/flud_status.py). Where it should live (Erawan as the owner with torrent‑tv importing it, or the other way round) is an open question below.
+The Flud parser stays in torrent‑tv as [`tools/flud_status.py`](https://github.com/wbniv/torrent-tv/blob/main/tools/flud_status.py). Its `--names` output is exactly an `--include-from` file.
 
 ### Triggers
 
@@ -76,14 +76,14 @@ The Flud parser already exists as [`torrent-tv/tools/flud_status.py`](https://gi
 
 ## Recommendation
 
-Build **adb over USB as a read‑only source first**, with the phone doctor and the Flud selector. Document the **SSH‑on‑phone** route straight away, since it costs nothing. Leave MTP, Wi‑Fi, the destination direction and triggers for later phases. Each one is independent once the endpoint exists.
+Build **adb over USB as a read‑only source first**, with the phone doctor. Document the **SSH‑on‑phone** route straight away, since it costs nothing. Leave selection, deletion, the destination direction (a real need but lower priority, per Will on 2026‑12‑02), MTP, Wi‑Fi and triggers for later phases. Each one is independent once the endpoint exists.
 
 ```mermaid
 flowchart LR
     p0[Phase 0<br/>docs: ssh:// via Termux] --> p1[Phase 1<br/>adb:// source over USB<br/>phone doctor]
-    p1 --> p2[Phase 2<br/>app selectors<br/>flud:complete · partial‑guard]
+    p1 --> p2[Phase 2<br/>selection<br/>partial‑guard · --include-from]
     p2 --> p3[Phase 3<br/>delete after verify<br/>free phone space]
-    p1 --> p4[Phase 4<br/>adb:// destination]
+    p3 --> p4[Phase 4<br/>adb:// destination<br/>real need · lower priority]
     p1 --> p5[Phase 5<br/>MTP · Wi‑Fi]
     p3 --> p6[Phase 6<br/>drain on plug‑in]
 ```
@@ -138,9 +138,9 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 1 | `erawan backup plan adb://SERIAL/PATH DEST` | catalog on the phone, show counts, sizes and the batches |
 | 1 | `erawan backup run adb://SERIAL/PATH DEST` | copy and verify, with normal `status` / `watch` / `remaining` |
 | 1 | `erawan wizard` | new "Android phone" source choice that lists phones in `ready` state |
-| 2 | `--select flud:complete`, `--select camera`, `--no-partial-guard` | an include list from app state |
-| 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. For Flud, print the torrents to remove in the app. |
-| 4 | `adb://` as `--dest` | push media to a phone, verified on the phone |
+| 2 | `--include-from FILE`, `--select camera`, `--select quiet:MIN`, `--no-partial-guard` | generic guards, plus an include list written by any outside tool |
+| 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. Any app that tracks those files (a torrent client, a gallery) is the person's to tidy up. |
+| 4 | `adb://` as `--dest` | push media to a phone, verified on the phone. **A real need, lower priority** (Will, 2026‑12‑02). |
 | 5 | `mtp://SERIAL/…` (family phones, no developer mode), `adb://wifi:SERIAL/…` | other transports behind the same endpoint. MTP copies are hashed after the copy, because the phone can't hash over MTP. The job holds the MTP session for its whole run, and `phone list` names any other program holding it. |
 | 6 | `erawan phone drain --install-udev` | run a saved job when that phone is plugged in |
 
@@ -156,10 +156,10 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 
 ## Open questions for Will
 
-1. **Where does the Flud parser live:** in Erawan (selectors are Erawan's concern, and torrent‑tv imports it) or in torrent‑tv (Erawan vendors a copy)? Recommendation: Erawan owns it, with torrent‑tv depending on Erawan.
+1. ~~**Where does the Flud parser live:** in Erawan or in torrent‑tv?~~ **Answered (Will, 2026‑12‑02): Flud isn't involved in Erawan.** The parser stays in torrent‑tv, and Erawan takes a generic `--include-from FILE`.
 2. ~~**Family phones without developer mode.** Is MTP worth phase 5, or is the answer "install Termux"?~~ **Answered (Will, 2026‑12‑02): yes, MTP is in phase 5.** Family phones get `mtp://SERIAL/…` with no developer mode and no Termux.
 3. ~~**Coordinator phones.** Should Erawan ever reach the coordinator's phones, or keep the two tools separate?~~ **Answered (Will, 2026‑12‑02): separate.** The coordinator transport and trigger are removed from the option space. Helpful, loosely coupled connections went to TODO: Erawan's `phone list` marks coordinator‑managed phones as hands‑off, and the coordinator gets an offsite backup of its exports through Erawan.
-4. **Destination direction.** Is pushing media to a phone a real need, or just symmetry?
+4. ~~**Destination direction.** Is pushing media to a phone a real need, or just symmetry?~~ **Answered (Will, 2026‑12‑02): a real need, lower priority.** It stays as phase 4, after selection and deletion.
 
 ## Mockups
 
@@ -167,13 +167,13 @@ Terminal output for the phone doctor and a phone backup plan. Each page shows th
 
 [![erawan phone list: ready, MTP‑only, unauthorized, none attached](2026-12-02-android-phone-endpoints/phone-list.png)](2026-12-02-android-phone-endpoints/phone-list.html)
 
-[![erawan backup plan with --select flud:complete, plus a refused job](2026-12-02-android-phone-endpoints/phone-backup-plan.png)](2026-12-02-android-phone-endpoints/phone-backup-plan.html)
+[![erawan backup plan with --include-from, plus a refused job](2026-12-02-android-phone-endpoints/phone-backup-plan.png)](2026-12-02-android-phone-endpoints/phone-backup-plan.html)
 
 ## Out of scope
 
 - **iPhone.** libimobiledevice reaches DCIM only. That's a different project.
 - **Root.** Nothing in this plan needs root or reads `/data/data`.
-- **Driving apps' own lists**, such as removing finished torrents from Flud. Erawan prints what to remove; the person does it in the app.
+- **Any app‑specific knowledge.** Erawan never reads an app's private state, such as a torrent client's resume files. Outside tools do that and hand Erawan an `--include-from` list.
 - **Syncthing‑style continuous sync.** Erawan runs reviewed, verified jobs, not a live mirror.
 
 ## Cost
