@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- Plan mockup: phone backup plan with an app selector, a run, and a refused job. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — erawan backup from a phone</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #11151c; color: #d8dee9;
+    font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  header { display: flex; align-items: center; padding: 14px 24px; border-bottom: 1px solid #2a3140; background: #171c25; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  header .tag { margin-left: auto; font: 600 11px ui-monospace, monospace; color: #8a93a6; border: 1px solid #2a3140; border-radius: 10px; padding: 2px 8px; }
+  .grid { display: grid; grid-template-columns: 1.25fr 1fr; grid-template-rows: 1.35fr 1fr; gap: 16px; padding: 16px; height: calc(900px - 53px); }
+  .tall { grid-row: span 2; }
+  .term { background: #0b0e13; border: 1px solid #2a3140; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #1b212c; border-bottom: 1px solid #2a3140; font: 12px ui-monospace, monospace; color: #8a93a6; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #3b4252; }
+  .bar b { margin-left: 8px; color: #d8dee9; font-weight: 600; }
+  .bar .state { margin-left: auto; padding: 1px 8px; border-radius: 9px; font-weight: 700; font-size: 11px; }
+  pre { margin: 0; padding: 12px 14px; font: 12.5px/1.55 ui-monospace, "JetBrains Mono", Menlo, monospace; white-space: pre; overflow: hidden; flex: 1; }
+  .p { color: #e5b567; } .ok { color: #8fd18b; } .warn { color: #e5b567; } .err { color: #ef7d7d; } .dim { color: #6c768a; } .hl { color: #88c0ff; } .b { font-weight: 700; color: #eceff4; }
+  .s-ok { background: #1f3a24; color: #8fd18b; } .s-run { background: #1f2c3a; color: #88c0ff; } .s-err { background: #3a2020; color: #ef7d7d; }
+  .meter { color: #8fd18b; } .meter i { color: #2f3a2f; font-style: normal; }
+</style>
+</head>
+<body>
+<header><h1>erawan backup from a phone: plan with an app selector, a run, a refusal</h1><span class="tag">MOCKUP: NOT SHIPPED</span></header>
+<div class="grid">
+
+<div class="term tall"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup plan · --select flud:complete</b><span class="state s-ok">PLAN</span></div>
+<pre><span class="p">$</span> erawan backup plan \
+    <span class="hl">adb://3A131FDJG005WF/storage/emulated/0/Download/torrents</span> \
+    "/run/media/will/worktrees/Big Brother AU S17" \
+    --select flud:complete --exclude-file bb.exclude
+
+<span class="b">Source</span>   📱 Pixel 8 Pro · adb over USB · <span class="ok">ready</span>
+         /storage/emulated/0/Download/torrents   <span class="dim">(/sdcard normalised)</span>
+<span class="b">Dest</span>     💾 mounted ext4 · 159 GB free
+
+<span class="b">Selector flud:complete</span>  <span class="dim">Flud 2.2.11 resume data, 45 torrents</span>
+  <span class="ok">✓ complete</span>   16 files   11.19 GB   <span class="dim">every piece present</span>
+  <span class="warn">◐ partial</span>    14 files   11.00 GB   <span class="dim">skipped: reserved at full size,</span>
+                                     <span class="dim">0.0 %–54.5 % downloaded</span>
+  <span class="dim">· other</span>      15 files   <span class="dim">excluded by bb.exclude</span>
+
+  partial, largest first:
+    <span class="warn"> 54.5 %</span>  Big Brother AU S17E20 720p WEB H264-JFF      1074 MB
+    <span class="warn"> 45.7 %</span>  Big.Brother.AU.S17E03.720p.HEVC.x265         550 MB
+    <span class="warn"> 40.5 %</span>  Big.Brother.AU.S17E18.720p.HEVC.x265         585 MB
+    <span class="dim">  … 11 more  (--show-partial)</span>
+
+<span class="b">Copy</span>     16 files in 3 batches · pull -a · ~5 min at 37 MB/s
+<span class="b">Verify</span>   SHA‑256 on the phone (toybox) vs SHA‑256 of each copy
+<span class="b">Source</span>   <span class="ok">never modified</span> <span class="dim">(no --delete-source-after-verify)</span>
+
+Run it:
+  erawan backup run adb://3A131FDJG005WF/… "…/Big Brother AU S17" \
+    --select flud:complete --exclude-file bb.exclude
+</pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup watch · mid-run</b><span class="state s-run">RUNNING</span></div>
+<pre><span class="p">$</span> erawan backup watch --job bb-au-s17
+📱 Pixel 8 Pro → 💾 Big Brother AU S17
+
+ copied   <span class="meter">██████████████<i>░░░░░░░░</i></span>  9 / 16   6.8 / 11.2 GB
+ verified <span class="meter">██████████<i>░░░░░░░░░░░░</i></span>  7 / 16
+ speed    36.8 MB/s · ETA 2 min
+
+ <span class="ok">✓</span> E17  413 MB  sha256 a91f…3c0e = a91f…3c0e
+ <span class="ok">✓</span> E08 1002 MB  sha256 5be2…d771 = 5be2…d771
+ <span class="hl">→</span> E21 1081 MB  copying 62 %
+</pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>refused · phone changed mid-job</b><span class="state s-err">ERROR</span></div>
+<pre><span class="p">$</span> erawan backup run adb://usb/storage/emulated/0/DCIM DEST
+<span class="err">✗ Stopped after batch 2 of 5: the phone behind adb://usb changed.</span>
+  started with  3A131FDJG005WF  Pixel 8 Pro
+  now attached  R5CW71XXXXX     Galaxy A54
+
+  Nothing was deleted. 412 files copied and verified so far.
+  Replug the Pixel and resume:
+    erawan backup run --job dcim-pixel --resume
+  <span class="dim">Use adb://SERIAL/… to bind a job to one phone.</span>
+</pre></div>
+
+</div>
+</body>
+</html>
