@@ -19,6 +19,7 @@ import time
 
 from locations import backend_type, is_remote, join, parent, split_remote
 from docker_endpoint import is_docker
+from adb_endpoint import is_adb
 
 
 MIN_DAYS, MAX_DAYS = 1, 365
@@ -45,6 +46,8 @@ def destination_kind(dest):
     """The rclone backend type; the literal r2/aws-s3 fixtures count as S3."""
     if is_docker(dest):
         return 'docker'
+    if is_adb(dest):
+        return 'adb'
     if not is_remote(dest):
         return 'local'
     kind = backend_type(dest)
@@ -86,6 +89,8 @@ def quarantine_root(dest, job, kind=None):
     if kind == 'docker':
         raise ValueError('--quarantine-days applies to rclone destinations and '
                          'local directories, not docker:// destinations')
+    if kind == 'adb':
+        raise ValueError('An Android phone is a backup source only; it has no quarantine')
     if kind == 'local':
         return str(Path(dest).parent / f'{BUCKET_DIRECTORY}-{job}')
     name, tail = split_remote(dest)

@@ -10,6 +10,8 @@ import subprocess
 
 from docker_endpoint import is_docker, join as docker_join, normalize as docker_normalize
 from docker_endpoint import parent as docker_parent, split as split_docker
+from adb_endpoint import is_adb, join as adb_join, normalize as adb_normalize
+from adb_endpoint import parent as adb_parent
 
 
 REMOTE = re.compile(r'^([A-Za-z0-9_-]+):(.*)$', re.DOTALL)
@@ -21,7 +23,7 @@ DRIVE_READ_ONLY_SCOPE = 'drive.readonly'
 
 def is_remote(value: str | Path) -> bool:
     text = str(value)
-    if is_docker(text):
+    if is_docker(text) or is_adb(text):
         return False
     return bool(REMOTE.match(text)) and not text.startswith(('/', './', '../'))
 
@@ -37,6 +39,8 @@ def normalize(value: str | Path) -> str:
     text = str(value)
     if is_docker(text):
         return docker_normalize(text)
+    if is_adb(text):
+        return adb_normalize(text)
     if not is_remote(text):
         return str(Path(text).expanduser().resolve())
     name, tail = split_remote(text)
@@ -50,6 +54,8 @@ def normalize(value: str | Path) -> str:
 def join(location: str, child: str) -> str:
     if is_docker(location):
         return docker_join(location, child)
+    if is_adb(location):
+        return adb_join(location, child)
     if is_remote(location):
         return location.rstrip('/') + ('/' if not location.endswith(':') else '') + child
     return str(Path(location) / child)
@@ -58,6 +64,8 @@ def join(location: str, child: str) -> str:
 def parent(location: str, root: str | None = None) -> str:
     if is_docker(location):
         return docker_parent(location, root)
+    if is_adb(location):
+        return adb_parent(location, root)
     if root is not None and location == root:
         return location
     if is_remote(location):
@@ -104,6 +112,8 @@ def remote_metadata(name: str) -> dict[str, str]:
 def backend_type(location: str | Path) -> str:
     if is_docker(location):
         return 'docker'
+    if is_adb(location):
+        return 'adb'
     if not is_remote(location):
         return 'local'
     name, _ = split_remote(location)
@@ -122,6 +132,9 @@ def destination_error(location: str) -> str | None:
         if docker_normalize(location) != location:
             return 'Use the Docker destination without a trailing slash'
         return None
+    if is_adb(location):
+        return ('An Android phone is a backup source only for now; copy from adb://... '
+                'to a local or mounted directory')
     if not is_remote(location):
         return 'Expected a configured rclone destination'
     name, tail = split_remote(location)
