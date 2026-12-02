@@ -278,6 +278,29 @@ Choose a dedicated Docker destination directory. The browser can list, preview, 
 
 Docker sources retain their files; `--delete-source-after-verify` is unavailable for them. Directory comparison and read-only consolidation plans accept Docker roots, and Docker FROM can consolidate into a local KEEP. Applying into a Docker KEEP is blocked until an atomic no-clobber write mechanism is proven. The current route rejects symlinked endpoint components, special source files, and source links that escape the chosen root. It preserves ordinary file content and relative paths; it does not promise exact UID/GID, sparse-file layout, device nodes, or hard-link topology.
 
+### Phone over SSH (Termux)
+
+A phone with Termux can be read over Wi‑Fi today, with no USB cable and no developer options. Erawan's `ssh://` route is a destination only (it takes a local source), so read the phone through an rclone SFTP remote, which works as a source. In Termux on the phone:
+
+```sh
+pkg install openssh
+termux-setup-storage   # grant Termux access to /storage/emulated/0
+passwd                 # a password, used once to copy your key
+sshd                   # listens on port 8022
+whoami                 # the user name, for example u0_a123
+```
+
+On the computer, copy your key, create the remote and run an ordinary remote-source job:
+
+```sh
+ssh-copy-id -p 8022 u0_a123@PHONE-IP
+rclone config create phone sftp host PHONE-IP port 8022 user u0_a123 key_file ~/.ssh/id_ed25519
+erawan backup plan phone:/storage/emulated/0/DCIM /run/media/you/card/phone-dcim
+erawan backup run phone:/storage/emulated/0/DCIM /run/media/you/card/phone-dcim --verify-mode content
+```
+
+The runner saves an inventory of the phone folder, binds the job to the remote's endpoint and never deletes from the phone (remote-source deletion is disabled). Full-content verification reads every file back over Wi‑Fi. Use the real `/storage/emulated/0` path rather than `/sdcard`. Android may stop Termux in the background, so keep the phone awake and charging during a long job, or run `termux-wake-lock` first.
+
 ### Rsync over SSH
 
 For a Linux peer, use `ssh://[user@]host[:port]/absolute/dedicated/directory` as the destination. This route takes a local source and uses rsync's block delta transfer; an rclone `sftp:` destination remains available if you prefer the existing rclone engine. Install `rsync`, `ssh`, `ssh-keyscan`, and `ssh-keygen` locally and `rsync` on the peer. SSH uses a key or agent and never prompts for a password.
