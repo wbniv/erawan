@@ -42,7 +42,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --accept-memory ]
 .br
 .B erawan backup run
-.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path"
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
 .BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --exclude-file " FILE" ]
@@ -93,6 +93,10 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .B erawan settings size-scan
 .I REMOTE
 .I on|off|show
+.br
+.B erawan phone list
+.RI [ --wait " [" --timeout " SECONDS]" ]
+.RI [ --json ]
 .br
 .B erawan directories compare
 .I ROOT_A ROOT_B
@@ -600,6 +604,18 @@ even with retained parts. Soft cutoff finished the object; the rerun skipped it.
 Show or set whether a configured unmetered remote scans its size tree
 automatically. R2 and S3 require explicit per-scan confirmation.
 .TP
+.B phone list
+List Android phones on USB and the state of each: ready, unauthorized,
+mtp-only (the phone offers file transfer only because USB debugging is off;
+Wireless debugging is a different switch), no-permissions, offline, busy
+(another adb server holds its USB interface), or wifi (reached over Wi-Fi,
+never used). Each state is followed by the one step that makes the phone
+ready; a ready phone gets a backup plan command. It reads the user's own adb
+server and the USB bus in sysfs and never runs adb connect. --wait, when no
+phone is ready, blocks on adb wait-for-usb-device and then lists; --timeout
+SECONDS gives up and exits 1. --json prints
+{"phones": [...], "adb": PATH, "server": "user"}.
+.TP
 .B drive configure
 Create a read-only rclone Google Drive remote (scope drive.readonly) for use as a
 backup source and check that it lists. Sign-in runs against a scratch
@@ -635,11 +651,28 @@ Create a private Cloudflare R2 bucket using a separately prompted management
 token. The token is not saved by Erawan.
 .SH RUN OPTIONS
 .TP
-.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path"
-Readable local directory, configured rclone remote, or running
-docker://CONTAINER/absolute/path directory to copy.
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
+Readable local directory, configured rclone remote, running
+docker://CONTAINER/absolute/path directory, or a folder on an Android phone
+over USB, adb://SERIAL/absolute/path or adb://usb/absolute/path, to copy.
 Remote sources are inventoried without staging the tree locally; source
 deletion is unavailable for them.
+.PP
+An adb:// source is read through the user's own adb server, always with
+-s SERIAL after checking the serial is a USB connection; adb connect is never
+run. adb://usb means the only phone ready on USB; the job binds the serial it
+resolved and stops (exit 4) when another phone answers for adb://usb or the
+phone disappears, keeping verified files; a rerun resumes. /sdcard and
+/storage/self/primary normalise to /storage/emulated/0; empty, . and ..
+components and control characters are refused as for docker://. The phone is
+cataloged with one find pass and hashed with its own sha256sum; batches of up
+to 64 files or 1 GiB copy with adb exec-out tar (files under 8 MiB) or
+adb pull -a into DEST/.erawan-partial/JOB, and each copy is published only
+when its SHA-256 equals the phone's. The destination must be an absolute
+directory below a mounted filesystem. The phone is never written to or
+deleted from; source deletion, quarantine, run windows, the daily cap,
+bandwidth limits, prune budgets, --transfers, --checkers, --verify-mode size
+and --no-verify are refused.
 .TP
 .BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
 Dedicated directory on a configured rclone remote, or an absolute directory
@@ -975,6 +1008,12 @@ erawan backup run gdrive:Photos/2026 r2:example-backup/photos-2026 \\
 
 erawan settings size-scan sftp-home on
 
+erawan phone list
+erawan backup plan adb://usb/storage/emulated/0/DCIM \\
+  /run/media/user/CARD/phone-dcim
+erawan backup run adb://usb/storage/emulated/0/DCIM \\
+  /run/media/user/CARD/phone-dcim
+
 erawan backup watch
 
 erawan backup remaining --limit 25 --checksums
@@ -1013,6 +1052,16 @@ Progress, transfer log, and runner log; these may contain private file names.
 .TP
 .I STATE/include.nul, STATE/exclude.nul
 Final eligible and excluded NUL-delimited manifests.
+.TP
+.I STATE/phone-verified.json
+Phone jobs: size, modification time and SHA-256 of each copy verified against
+the phone.
+.SH ENVIRONMENT
+.TP
+.B ERAWAN_ADB
+The adb client used for adb:// sources and phone list, when adb is not on
+PATH or another binary is wanted. A server it starts has mDNS discovery and
+auto-connect switched off (ADB_MDNS=0, ADB_MDNS_AUTO_CONNECT=0).
 .SH LIMITATIONS
 Each revision has a fixed catalog. Source files added later are omitted until
 an explicit rescan is reviewed and adopted. Change classification uses size and

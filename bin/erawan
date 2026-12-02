@@ -28,6 +28,7 @@ COMMANDS = {
     ('r2', 'configure'): ('configure_r2.py', []),
     ('r2', 'create-bucket'): ('create_r2_bucket.py', []),
     ('settings', 'size-scan'): ('size_scan_policy.py', []),
+    ('phone', 'list'): ('phone.py', []),
 }
 
 HELP_LINES = (
@@ -49,6 +50,7 @@ HELP_LINES = (
     ('directories duplicates', 'Find identical files; --apply links or deletes reviewed copies'),
     ('directories consolidate', 'Review a union into KEEP; --apply copies and verifies'),
     ('directories report', 'Generate an HTML or JSON consolidation outcome report'),
+    ('phone list', 'Android phones on USB, their state, and how to make one ready'),
     ('drive configure', 'Configure a read-only rclone Google Drive remote'),
     ('r2 configure', 'Configure an rclone R2 remote'),
     ('r2 create-bucket', 'Create an R2 bucket after explicit confirmation'),
@@ -90,7 +92,7 @@ def main():
     group = sys.argv[1]
     if group == 'wizard':
         filename, initial_args, rest = 'wizard.py', [], sys.argv[2:]
-    elif group in ('backup', 'directories', 'drive', 'r2', 'settings'):
+    elif group in ('backup', 'directories', 'drive', 'r2', 'settings', 'phone'):
         if len(sys.argv) == 2 or sys.argv[2] in ('-h', '--help'):
             show_help(group)
             return 0 if len(sys.argv) > 2 else 2

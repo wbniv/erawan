@@ -34,6 +34,8 @@ The gradient screens use labelled demo data passed through Erawan’s actual pro
 
 Every run probes whether the destination can preserve and restore the selected attributes. If it pauses, inspect `erawan backup fidelity --job NAME`. See [backup and restore details](user-guide.md#filesystem-fidelity-preflight).
 
+**A phone folder.** Plug in an Android phone with USB debugging on and run `erawan phone list`; it names the one step that makes the phone ready. Then back up a folder to a mounted drive, for example `erawan backup run adb://usb/storage/emulated/0/DCIM /run/media/you/card/phone-dcim`. The phone is read, never changed. See [Android phone paths](user-guide.md#android-phone-paths).
+
 ### Explore the size tree and map
 
 Run `erawan directories browse /data/photos`. Local folder sizes scan in the background; use `t` to focus the tree or map, Enter to open a folder, and `h` to go up. The bars show shares of parent folders, while tile area shows logical bytes. A folder keeps its colour as you navigate.

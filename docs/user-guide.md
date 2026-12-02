@@ -18,9 +18,9 @@ For an SSH rsync job, choose **Linux SSH peer (rsync)** or use `--destination ss
 
 On a terminal, the opening menu offers **Back up one source**, **Compare and consolidate directories**, or **Find duplicate files**. The backup route then offers its existing new-job and resume choices. See [Compare and consolidate selected directories](#compare-and-consolidate-selected-directories) for the second route and its repeatable `--workflow consolidate` form, and [Find duplicate files](#find-duplicate-files) for the third, which asks for roots and a minimum size and opens the review.
 
-The wizard's **Browse…** menu choices select an existing local, remote, or Docker source or destination directory with arrow keys. The chosen exact path returns to the wizard for review. You can also type a new destination directory that does not yet contain files. For an SSH rsync destination, type its `ssh://` URL and review the offered host-key fingerprint; direct `ssh://` browsing is unavailable.
+The wizard's **Browse…** menu choices select an existing local, remote, Docker or phone source or destination directory with arrow keys. The chosen exact path returns to the wizard for review. You can also type a new destination directory that does not yet contain files. For an SSH rsync destination, type its `ssh://` URL and review the offered host-key fingerprint; direct `ssh://` browsing is unavailable.
 
-Run `erawan wizard`. In the backup route, the 🧙 wizard offers **new** or **resume** on a terminal. A new job can use Cloudflare R2, AWS S3, an existing rclone remote, a mounted local drive/card, a running Docker container path, or a Linux SSH peer with rsync. The source may be local, an existing rclone remote, or a running Docker container path. It asks for the destination, readable source, job name, state directory, and exclusion file. The local destination route checks its mount and can pin it with `--dest-mount`. Existing jobs load their saved source, destination, exclusion file, filesystem boundary, and catalog binding. The wizard offers optional advanced size and age rules, destination prune limits, transfer settings, verification level, and local-source deletion after full-content verification. Press ↑/↓ (or `j`/`k`) and Enter in a menu; press `q` to quit. Text fields support ←/→ editing. Type `:back` to revisit a step or `:quit` to stop; clear a preloaded suggestion with Ctrl+U first. It prints read-only action preview and backup commands without starting either. Menus and status marks use terminal color when available; `erawan wizard --color always` overrides `NO_COLOR`, and `--color never` disables color. Piped input retains the new-job flow; use `--destination remote` (or `local`, `r2`, `s3`, `docker`, `ssh`) or `--resume-job NAME`/`--resume-state-dir DIR` for a repeatable route.
+Run `erawan wizard`. In the backup route, the 🧙 wizard offers **new** or **resume** on a terminal. A new job can use Cloudflare R2, AWS S3, an existing rclone remote, a mounted local drive/card, a running Docker container path, or a Linux SSH peer with rsync. The source may be local, an existing rclone remote, a running Docker container path, or an Android phone over USB (**Android phone (USB)…**, with a local or mounted destination). It asks for the destination, readable source, job name, state directory, and exclusion file. The local destination route checks its mount and can pin it with `--dest-mount`. Existing jobs load their saved source, destination, exclusion file, filesystem boundary, and catalog binding. The wizard offers optional advanced size and age rules, destination prune limits, transfer settings, verification level, and local-source deletion after full-content verification. Press ↑/↓ (or `j`/`k`) and Enter in a menu; press `q` to quit. Text fields support ←/→ editing. Type `:back` to revisit a step or `:quit` to stop; clear a preloaded suggestion with Ctrl+U first. It prints read-only action preview and backup commands without starting either. Menus and status marks use terminal color when available; `erawan wizard --color always` overrides `NO_COLOR`, and `--color never` disables color. Piped input retains the new-job flow; use `--destination remote` (or `local`, `r2`, `s3`, `docker`, `ssh`) or `--resume-job NAME`/`--resume-state-dir DIR` for a repeatable route.
 
 ```text
 $ erawan wizard
@@ -52,6 +52,39 @@ erawan backup run --job photos \
 The default cloud check lists the bucket without creating an object, so upload and deletion rights remain untested. The optional write probe asks before uploading 64 random bytes under the chosen prefix, reading them back, and issuing a delete; versioned buckets may retain versions or delete markers, and requests may incur charges. The wizard does not print credentials. If verification fails, it labels the generated backup command as a draft and explains what to fix. The `erawan backup plan` command reads source files and prints provisional actions without creating the exclusion file or job state. For a new job it carries the same `--job NAME` (or `--state-dir DIR`) as the run command, so the preview works however many other jobs share the source and destination, and never reads their state. For a resumed job, it uses `plan --job NAME` or `plan --state-dir DIR` to preview the saved catalog and cursor. A missing exclusion file is created empty only when the printed `erawan backup run` command is executed. When the executable is on `PATH`, the wizard prints bare `erawan` commands; a source checkout without it on `PATH` prints a local executable path.
 
 For rclone verification, `auto` means full content for local storage and generic rclone remotes, and available hashes for R2/S3. `size`, `hash`, `content`, and `none` are also offered; hash mode is unavailable for FTP. SSH rsync always uses checksum verification and refuses other modes and `--no-verify`. Source deletion is offered only for supported local-source rclone jobs with full-content verification and remains off by default. Choosing it prints `--verify-mode content --delete-source-after-verify`; choosing no verification prints `--no-verify`. The review screen names the effective mode, source-retention choice, and default restore preflight before printing commands. The preflight runs only when the printed backup command is started.
+
+For a phone, choose a mounted local drive or card as the destination, then **Android phone (USB)…** at the source step. The wizard lists the phones that are ready on USB, opens the browser on the chosen phone's `/storage/emulated/0` (press `q` to type a folder instead), and fixes verification at SHA‑256 on both ends. It skips the questions that do not apply to phones, such as the run window and the daily cap. If no phone is ready, it says so and points to `erawan phone list`. See [Android phone paths](#android-phone-paths).
+
+```text
+$ erawan wizard
+🧙 Erawan wizard · 1/7 · Choose destination
+  ❯ Mounted local drive or card
+...
+🧙 Erawan wizard · 3/7 · Source directory
+    Enter or edit a local path
+    Browse directories…
+    Existing rclone remote directory
+    Google Drive…
+    Docker container path…
+  ❯ Android phone (USB)…
+🧙 Erawan wizard · 3/7 · Android phone
+  ❯ 📱 Pixel 8 Pro  3A131FDJG005WF · USB 3-1
+  ✓ 📱 Pixel 8 Pro  3A131FDJG005WF · USB 3-1 is ready.
+  Folder on the phone [adb://3A131FDJG005WF/storage/emulated/0/DCIM]:
+  ✓ Readable directory: adb://3A131FDJG005WF/storage/emulated/0/DCIM
+  ✓ Source is an Android phone over USB; it is read, never changed.
+...
+  ✓ A phone job copies whenever it runs; run windows and the daily cap are not available for phones yet.
+...
+  ✓ SHA-256 on the phone compared with SHA-256 of each copy.
+  The phone is never changed; source deletion is unavailable for phones.
+...
+# Run command
+erawan backup run --job DCIM \
+  --source adb://3A131FDJG005WF/storage/emulated/0/DCIM \
+  --dest /run/media/you/card/phone-dcim \
+  --exclude-file /home/user/DCIM.exclude
+```
 
 You can also use the provider setup commands below directly.
 
@@ -278,7 +311,46 @@ Choose a dedicated Docker destination directory. The browser can list, preview, 
 
 Docker sources retain their files; `--delete-source-after-verify` is unavailable for them. Directory comparison and read-only consolidation plans accept Docker roots, and Docker FROM can consolidate into a local KEEP. Applying into a Docker KEEP is blocked until an atomic no-clobber write mechanism is proven. The current route rejects symlinked endpoint components, special source files, and source links that escape the chosen root. It preserves ordinary file content and relative paths; it does not promise exact UID/GID, sparse-file layout, device nodes, or hard-link topology.
 
-### Phone over SSH (Termux)
+### Android phone paths
+
+An Android phone can be a backup **source** over USB, through `adb`. Write the folder as `adb://SERIAL/absolute/path`, or as `adb://usb/absolute/path` for the only phone that is ready on USB. Run `erawan phone list` first: it shows each phone's state and the one step that makes it ready.
+
+```sh
+erawan phone list
+erawan backup plan adb://usb/storage/emulated/0/DCIM /run/media/you/card/phone-dcim
+erawan backup run adb://3A131FDJG005WF/storage/emulated/0/Download/torrents /run/media/you/card/torrents
+erawan directories browse adb://usb/storage/emulated/0
+```
+
+**What you need.** Install `adb` (Debian and Ubuntu: `apt install adb`), or point `ERAWAN_ADB` at an `adb` binary that is not on `PATH`, for example `ERAWAN_ADB=/opt/platform-tools/adb erawan phone list`. On the phone, turn on **USB debugging** and allow this computer once.
+
+**Turn on USB debugging.** Open Settings → About phone and tap **Build number** seven times to show Developer options. Then open Settings → System → Developer options and switch on **USB debugging**. Plug the phone in with a data cable (some cables only charge), unlock it, and tap **Allow** on "Allow USB debugging?". **Wireless debugging is a different switch and does not count.** With only Wireless debugging on, the phone offers file transfer (MTP) over USB and nothing else, and `erawan phone list` reports `mtp-only`.
+
+| State | What it means | What to do |
+| --- | --- | --- |
+| `ready` | Your adb server can use the phone over USB. | Nothing. `phone list` prints a `backup plan` command for it. |
+| `unauthorized` | USB debugging is on, but this computer is not allowed yet. | Unlock the phone and tap **Allow**. No prompt? Replug the cable, or switch USB debugging off and on. |
+| `mtp-only` | The phone offers file transfer (MTP) only, with no adb interface. This is what you see with USB debugging off. | Switch on **USB debugging** (not Wireless debugging), then tap **Allow**. |
+| `no-permissions` | This user may not open the phone's USB device. | Install the Android udev rules (Debian and Ubuntu: `apt install android-sdk-platform-tools-common`) and replug. |
+| `offline` | adb sees the phone, but the phone does not answer. | Replug the cable, or switch USB debugging off and on. |
+| `busy` | The phone offers adb, but your adb server does not list it: another adb server holds its USB interface. | Nothing: Erawan never touches a phone that another adb server holds. |
+| `wifi` | Your adb server reaches the phone over Wi‑Fi. | Plug it in: Erawan copies from phones over USB only for now. |
+
+`erawan phone list --wait` returns as soon as a phone is ready on USB. It waits on adb's own `wait-for-usb-device` event, not on a timer; add `--timeout SECONDS` to give up and exit 1. `erawan phone list --json` prints the same list for scripts.
+
+**Paths.** `/sdcard` and `/storage/self/primary` are rewritten to `/storage/emulated/0`, because `/sdcard` is a symlink that the phone's `find` does not follow. A location with an empty, `.` or `..` component, or a control character, is refused, with the same rules and wording as `docker://`. File names with spaces, brackets and other punctuation are quoted safely.
+
+**One job, one phone.** `adb://usb` is resolved to a serial when a job starts, and the job is bound to that serial. Before every batch the runner resolves it again. If another phone now answers for `adb://usb`, the job stops with "the phone behind adb://usb changed", names both serials and keeps every file it has already verified. Replug the original phone and rerun the same command. Unplugging stops a job the same way, and a rerun resumes it. Use `adb://SERIAL/...` to bind a job to one phone from the start.
+
+**How a phone job runs.** One `find` pass on the phone catalogs every file's size and time. For each batch of up to 64 files or 1 GiB, the phone computes SHA‑256 with its own `sha256sum`. Files below 8 MiB travel together in one `adb exec-out tar` stream; larger files use `adb pull -a`. Copies land in `DEST/.erawan-partial/JOB` and move into place only when their SHA‑256 equals the phone's, keeping the phone's modification time. A rerun skips files that are already verified. The exclusion file and `--min-size`, `--max-size`, `--min-age` and `--max-age` work as for any source. When you exclude a file that was already copied, the runner deletes that copy from the destination only if this job wrote it.
+
+**The phone is never changed.** Erawan only lists, hashes and reads files on the phone. Phone jobs refuse `--delete-source-after-verify`, and no phone job writes to or deletes from the phone.
+
+**Limits for now.** The destination must be a dedicated local directory on a mounted filesystem, as for local sources. Phone jobs refuse `--quarantine-days`, `--window`, `--daily-cap`, `--bwlimit`, `--max-prune-files`, `--max-prune-bytes`, `--transfers`, `--checkers`, `--verify-mode size` and `--no-verify`. They run no restore preflight: the phone's shared storage has no ownership, modes or extended attributes to keep, and content and modification time are checked directly. The browser lists phone folders but does not preview or size‑scan them. MTP, Wi‑Fi, include lists written by other tools, and phones as destinations are later phases.
+
+**Which adb server.** Erawan uses your own adb server and always addresses one phone with `-s SERIAL`, after checking that it is a USB connection. It never runs `adb connect`. If Erawan has to start the server, it starts it with Wi‑Fi discovery off (`ADB_MDNS=0`, `ADB_MDNS_AUTO_CONNECT=0`), so it cannot take over a phone that another adb server holds over Wi‑Fi, such as a device coordinator's.
+
+#### Phone over SSH (Termux)
 
 A phone with Termux can be read over Wi‑Fi today, with no USB cable and no developer options. Erawan's `ssh://` route is a destination only (it takes a local source), so read the phone through an rclone SFTP remote, which works as a source. In Termux on the phone:
 

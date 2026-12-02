@@ -11,7 +11,9 @@ from pathlib import Path
 import sys
 import re
 import time
-from remote_source import GoogleDriveSource, RemoteSource, source_from_location
+from remote_source import AdbSource, GoogleDriveSource, RemoteSource, source_from_location
+import adb_endpoint
+import adb_transport
 import prices
 import quarantine
 import windows
@@ -344,6 +346,33 @@ def quarantine_moves(days, counts):
             'never mirrored, never moved']
 
 
+def phone_lines(source, requested, result):
+    """How a phone job reads, copies and verifies; the phone is never written."""
+    details = adb_endpoint.phone_details(source.serial)
+    model = details.get('model') or 'Android phone'
+    android = f" · Android {details['android']}" if details.get('android') else ''
+    print(f'PHONE\t📱 {model} {source.serial} · adb over USB · ready{android}', file=sys.stderr)
+    if requested and adb_endpoint.is_adb(requested):
+        try:
+            asked = requested.split('/', 3)[3] if requested.count('/') >= 3 else ''
+            if '/' + asked.rstrip('/') != source.path:
+                print(f'PHONE_PATH\t{source.path} (/{asked.split("/", 1)[0]} normalised)',
+                      file=sys.stderr)
+        except IndexError:
+            pass
+    selected = [(size, path) for size, action, path, _ in result['rows']
+                if action == 'COPY_OR_SKIP']
+    inventory = {path: {'size': size} for size, path in selected}
+    count = len(list(adb_transport.batches([path for _, path in selected], inventory)))
+    small = sum(1 for size, _ in selected if size < adb_endpoint.TAR_LIMIT)
+    print(f'COPY\t{len(selected):,} files in {count:,} batches · {small:,} small files by '
+          f'adb exec-out tar, {len(selected) - small:,} by adb pull -a', file=sys.stderr)
+    print('PHONE_VERIFY\tSHA-256 on the phone (toybox sha256sum) vs SHA-256 of each copy',
+          file=sys.stderr)
+    print('PHONE_SOURCE\tnever modified (no --delete-source-after-verify for phones)',
+          file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(prog='erawan backup plan', description=__doc__)
     parser.add_argument('paths', nargs='*', metavar='PATH', help='SOURCE DEST for a new job')
@@ -532,6 +561,17 @@ def main():
                 parser.error('SSH transport accepts one fixed --bwlimit, not a timetable')
         if (args.drive_delete or args.accept_low_space) and not drive_dest.is_drive(destination):
             parser.error('--drive-delete and --accept-low-space require a Drive destination')
+        if isinstance(source, AdbSource):
+            if not Path(destination).is_absolute():
+                parser.error('An Android phone source copies to a local or mounted directory '
+                             'for now; give an absolute DEST path')
+            saved_serial = binding.get('source_phone_serial') if state is not None else None
+            if saved_serial and saved_serial != source.serial:
+                parser.error(f'the phone behind adb://{source.requested} changed: the job '
+                             f'started with {saved_serial}, now {source.serial} is attached')
+            if not verify or verification_mode == 'size':
+                parser.error('An Android phone source is always verified by SHA-256 on both ends')
+            verification_mode = 'hash'
         if drive_dest.is_drive(destination):
             issue = BACKUP.destination_error(destination)
             if issue:
@@ -553,6 +593,8 @@ def main():
     print(f'SOURCE\t{result["source"]}' + (f' ({drive_access_text(source)})' if drive else ''),
           file=sys.stderr)
     print(f'DEST\t{result["destination"]}', file=sys.stderr)
+    if isinstance(source, AdbSource):
+        phone_lines(source, args.source, result)
     if drive_dest.is_drive(destination):
         try:
             rows = drive_dest.preview_inventory(destination)
@@ -682,6 +724,9 @@ def main():
                 parser.error(str(exc))
         print('Destination deletions are limited to exact excluded file paths.',
               file=sys.stderr)
+    elif isinstance(source, AdbSource):
+        print('Destination deletions are limited to this job\'s own verified copies of '
+              'excluded files.', file=sys.stderr)
     else:
         print('Remote copy/skip equality and destination ' +
               ('quarantine' if held else 'deletion') +

@@ -27,6 +27,7 @@ from remote_source import GoogleDriveSource, RemoteSource
 from remote_source import source_from_location
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import is_docker, normalize as docker_normalize, split as split_docker
+import adb_endpoint
 import windows
 import endpoint_defaults
 import multipart
@@ -730,6 +731,38 @@ def wizard_source(values):
     return source_from_location(values['source'], drive_docs=values.get('drive_docs'))
 
 
+def phone_destination_ok(values):
+    """Phase 1 copies a phone folder to a local or mounted directory only."""
+    if Path(values.get('dest') or '').is_absolute():
+        return True
+    say('  ✗ An Android phone source copies to a local or mounted directory for now; '
+        'go back (:back) and choose that destination first.', 'bad')
+    return False
+
+
+def choose_phone_folder(values):
+    """Pick a phone that is ready on USB, then a folder on it."""
+    if not phone_destination_ok(values):
+        return None
+    try:
+        ready = [phone for phone in adb_endpoint.phones(details=False)
+                 if phone['state'] == 'ready']
+    except RuntimeError as exc:
+        say(f'  ✗ {exc}', 'bad')
+        return None
+    if not ready:
+        say('  ✗ No Android phone is ready on USB. Run erawan phone list for the one step '
+            'that fixes it.', 'bad')
+        return None
+    labels = [f"📱 {phone.get('model') or 'Android phone'}  {phone['serial']} · USB "
+              f"{phone.get('port') or '?'}" for phone in ready]
+    selected = interactive_menu('3/7 · Android phone', labels)
+    chosen = ready[selected if selected is not None else 0]
+    start = f"adb://{chosen['serial']}{adb_endpoint.PRIMARY}"
+    say(f"  ✓ {labels[ready.index(chosen)]} is ready.", 'good')
+    return pick_directory(start) or ask('Folder on the phone', start + '/DCIM')
+
+
 def choose_source(values):
     heading(3, 'Source directory')
     while True:
@@ -738,7 +771,8 @@ def choose_source(values):
                                   ['Enter or edit a local path', 'Browse directories…',
                                    'Existing rclone remote directory',
                                    'Google Drive…',
-                                   'Docker container path…'])
+                                   'Docker container path…',
+                                   'Android phone (USB)…'])
         if choice == 1:
             picked = pick_directory(values.get('source') or str(Path.home()))
             if picked:
@@ -776,6 +810,10 @@ def choose_source(values):
             picked = pick_directory(f'docker://{container}/')
             if not picked:
                 picked = ask('Absolute source path in container', f'docker://{container}/')
+        if choice == 5:
+            picked = choose_phone_folder(values)
+            if not picked:
+                continue
         entered = picked or ask('Source directory', values.get('source'))
         try:
             source = source_from_location(entered, drive_docs=values.get('drive_docs'))
@@ -795,7 +833,9 @@ def choose_source(values):
             continue
         values['source'] = str(source)
         say(f'  ✓ Readable directory: {source}', 'good')
-        say('  ✓ Source is a Docker container path.' if is_docker(source) else
+        say('  ✓ Source is an Android phone over USB; it is read, never changed.'
+            if adb_endpoint.is_adb(source) else
+            '  ✓ Source is a Docker container path.' if is_docker(source) else
             '  ✓ Source is a configured remote.' if isinstance(source, RemoteSource) else
             '  ✓ Source is a mount point.' if source.is_mount() else
             '  ⚠ Source is not itself a mount point.',
@@ -861,6 +901,9 @@ def choose_job(values):
             prompts = tuple(item for item in prompts if item[0] not in
                             ('max_prune_files', 'max_prune_bytes', 'transfers',
                              'checkers', 'quarantine_days'))
+        if adb_endpoint.is_adb(values.get('source', '')):
+            prompts = tuple(item for item in prompts if item[0] in
+                            ('min_size', 'max_size', 'min_age', 'max_age'))
         for key, label, parse in prompts:
             while True:
                 answer = ask(label, options.get(key, ''), required=False)
@@ -1072,6 +1115,12 @@ def choose_schedule(values):
     options = values.setdefault('options', {})
     if values.get('provider') == 'ssh':
         choose_ssh_controls(values)
+    if adb_endpoint.is_adb(values.get('source', '')):
+        for key in ('window', 'window_end', 'daily_cap', 'zone', 'bwlimit'):
+            options.pop(key, None)
+        say('  ✓ A phone job copies whenever it runs; run windows and the daily cap are '
+            'not available for phones yet.', 'good')
+        return
     say(f'  {"Bandwidth":15} {options.get("bwlimit") or "unlimited"} '
         '(set with the transfer limits)')
     zone = None
@@ -1232,6 +1281,12 @@ def choose_verification(values):
     heading(4 if values.get('mode') == 'resume' else 6,
             'Verification and source retention',
             6 if values.get('mode') == 'resume' else 8)
+    if adb_endpoint.is_adb(values.get('source', '')):
+        values['verify_mode'] = 'hash'
+        values['delete_source'] = False
+        say('  ✓ SHA-256 on the phone compared with SHA-256 of each copy.', 'good')
+        say('  The phone is never changed; source deletion is unavailable for phones.', 'warn')
+        return
     if values.get('provider') == 'ssh':
         values['verify_mode'] = 'hash'
         values['delete_source'] = False

@@ -22,6 +22,8 @@ import backup
 from size_tree import DockerScan, LocalScan, Node, RemoteScan, Snapshot
 from size_gradient import GradientCanvas, DIRECT_FILES, folder_color
 from docker_endpoint import host_path as docker_host_path, is_docker
+import adb_endpoint
+from adb_endpoint import is_adb
 from locations import (backend_type, is_remote, join as location_join,
                        normalize as normalize_location, parent as location_parent,
                        remote_metadata)
@@ -66,6 +68,8 @@ def fit_cells(value, width):
 
 def auto_size_scan(pane):
     """Auto-scan local paths and explicitly named unmetered rclone remotes."""
+    if is_adb(pane.current):
+        return False  # a phone folder is listed one level at a time, never size-scanned
     if not is_remote(pane.current):
         return True
     return automatic_remote_size_scan(pane.current.split(':', 1)[0])
@@ -74,6 +78,8 @@ def auto_size_scan(pane):
 def location_label(location):
     if is_docker(location):
         return 'DOCKER'
+    if is_adb(location):
+        return 'PHONE'
     if not is_remote(location):
         return 'LOCAL'
     remote = location.split(':', 1)[0]
@@ -143,6 +149,15 @@ def drive_scan_options(location):
 def size_label(entry):
     """A Google document has no size in Drive; say so instead of a dash."""
     return 'no size' if entry.kind == 'document' else human_size(entry.size)
+
+
+def list_phone(location):
+    """One folder on an Android phone over USB, read with find on the phone."""
+    serial = adb_endpoint.resolve(location)
+    _, path = adb_endpoint.split(location)
+    return [Entry(item['name'], item['directory'], item['size'],
+                  local_date(item['modified']), item['kind'])
+            for item in adb_endpoint.list_dir(serial, path)]
 
 
 def list_remote(location, run):
@@ -215,6 +230,11 @@ class AsyncOperation:
 
     def _work(self):
         try:
+            if is_adb(self.location):
+                if self.mode != 'list':
+                    raise ValueError('Text preview is unavailable for files on a phone')
+                self.result = list_phone(self.location)
+                return
             actual = docker_host_path(self.location) if is_docker(self.location) else self.location
             if self.mode == 'list':
                 self.result = (list_remote(actual, self._run) if is_remote(self.location)
@@ -334,6 +354,15 @@ def configured_remotes():
         return []
 
 
+def ready_phones():
+    """Phones ready on USB through the user's own adb server; none when adb is absent."""
+    try:
+        return [phone for phone in adb_endpoint.phones(details=False)
+                if phone['state'] == 'ready' and phone['transport'] == 'usb']
+    except (RuntimeError, ValueError):
+        return []
+
+
 def running_containers():
     try:
         result = subprocess.run(['docker', 'ps', '--format', '{{.Names}}'],
@@ -351,6 +380,9 @@ def choose_start(screen):
                    for name in configured_remotes())
     options.extend((f'🐳 Container {name}', 'location', f'docker://{name}/')
                    for name in running_containers())
+    options.extend((f"📱 Phone {phone.get('model') or ''} {phone['serial']}".replace('  ', ' '),
+                    'location', f"adb://{phone['serial']}{adb_endpoint.PRIMARY}")
+                   for phone in ready_phones())
     options.extend((f'↔ Job {path.name}', 'job', path) for path in named_jobs())
     selected = scroll = 0
     screen.timeout(-1)
@@ -727,7 +759,8 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
         if refresh:
             size_snapshots.pop(pane.current, None)
         size_errors.pop(pane.current, None)
-        if not refresh and not is_remote(pane.current) and pane.current not in size_snapshots:
+        if (not refresh and not is_remote(pane.current) and not is_adb(pane.current) and
+                pane.current not in size_snapshots):
             reused = local_subtree_snapshot(size_snapshots, pane.current)
             if reused is not None:
                 size_snapshots[pane.current] = reused
@@ -845,6 +878,7 @@ def browser_screen(screen, *, location=None, state=None, endpoint='source',
             else:
                 draw(screen, 2, 0,
                      'Read-only listing · container filesystem' if is_docker(pane.current) else
+                     'Read-only listing · Android phone over USB' if is_adb(pane.current) else
                      'Read-only listing · local directory' if not is_remote(pane.current) else
                      'Read-only listing · ' + pane.label + ' remote', width - 1)
             if comparison_row:

@@ -6,7 +6,7 @@ Erawan shows live copy progress and helps find duplicate content across director
 
 The selected-directory comparison reveals opportunities to avoid repeated copies and reclaim space. It never removes duplicate files automatically. To look beyond the directories you pair up, `erawan directories duplicates ROOT` finds identical files anywhere under the roots you name, proves each group with complete SHA-256 reads, and shows which directories hold the reclaimable bytes, without changing anything. After you mark groups in its review, `--apply` links or deletes copies according to their reviewed marks, with a journal, resume and `--undo`.
 
-The source can be a readable local directory, a configured rclone remote (including a read-only Google Drive), or a path inside a running Docker container. Destinations include Google Drive, Cloudflare R2, Amazon S3, SFTP, SMB, WebDAV, FTP, mounted local filesystems, running Docker container paths, and a Linux machine over pinned SSH with rsync. Use a host path for container bind mounts when possible; `docker://CONTAINER/absolute/path` also reaches a running container's writable layer. Each source and destination pair needs its own state directory and exclusion file. FTP has no backend checksum, so choose full-content verification for it. Remote and Docker source jobs never delete source files. Disposable live SMB and Docker fixtures passed content verification. See the [Docker endpoint guide](docs/user-guide.md#docker-container-paths).
+The source can be a readable local directory, a configured rclone remote (including a read-only Google Drive), a path inside a running Docker container, or a folder on an Android phone over USB (`adb://SERIAL/path`, read only, hashed on the phone). Destinations include Google Drive, Cloudflare R2, Amazon S3, SFTP, SMB, WebDAV, FTP, mounted local filesystems, running Docker container paths, and a Linux machine over pinned SSH with rsync. Use a host path for container bind mounts when possible; `docker://CONTAINER/absolute/path` also reaches a running container's writable layer. Each source and destination pair needs its own state directory and exclusion file. FTP has no backend checksum, so choose full-content verification for it. Remote, Docker and phone source jobs never delete source files. Disposable live SMB and Docker fixtures passed content verification. See the [Docker endpoint guide](docs/user-guide.md#docker-container-paths) and [Android phone paths](docs/user-guide.md#android-phone-paths).
 
 ## Why I built this
 
@@ -19,6 +19,9 @@ This tool lets me choose what to preserve while a long upload is already running
 ```mermaid
 flowchart LR
     source[Source directory] --> runner[Backup runner]
+    phone[Android phone over USB<br/>adb, hashed on the phone] --> adbcopy[adb copy and SHA-256 check]
+    adbcopy --> local[Dedicated mounted directory]
+    runner --> adbcopy
     rules[Editable exclusion file] --> runner
     runner <--> state[Job state and logs]
     runner --> rclone[rclone copy and check]
@@ -42,12 +45,13 @@ The runner reads the exclusion file throughout the job. A newly excluded file th
 - Linux with Python 3.10 or newer. Rclone destinations need `rclone` on `PATH`; for Cloudflare R2, [Cloudflare recommends rclone 1.59 or newer](https://developers.cloudflare.com/r2/examples/rclone/).
 - The `erawan` command on `PATH`. For source-checkout testing, add the checkout's `bin` directory to `PATH`.
 - A configured rclone remote, a writable mounted filesystem, or access to a running Docker container. The user guide covers [Cloudflare R2](docs/user-guide.md#cloudflare-r2-details), [AWS S3](docs/user-guide.md#aws-s3-details), [existing rclone remotes](docs/user-guide.md#use-an-existing-rclone-remote), [local mounts](docs/user-guide.md#copy-to-a-mounted-local-filesystem), and [Docker container paths](docs/user-guide.md#docker-container-paths).
+- For an Android phone source, `adb` on `PATH` (Debian and Ubuntu: `apt install adb`) or the `ERAWAN_ADB` variable naming the binary, and **USB debugging** switched on in the phone's Developer options (Wireless debugging is a different switch). `erawan phone list` reports what is missing. See [Android phone paths](docs/user-guide.md#android-phone-paths).
 - For an `ssh://` destination, `rsync`, `ssh`, `ssh-keyscan`, and `ssh-keygen` locally, plus `rsync` on the Linux peer. Key or agent authentication is required; verify the peer's host-key fingerprint independently before pinning it.
 - `curl` only if creating an R2 bucket with `erawan r2 create-bucket`. You can also create the bucket in the [R2 dashboard](https://developers.cloudflare.com/r2/buckets/create-buckets/).
 
 ## Quick start
 
-For guided setup, run `erawan wizard`. The 🧙 wizard can prepare a new job on a mounted local drive, Cloudflare R2, AWS S3, another configured rclone remote, a running Docker container, or a Linux SSH peer using rsync. It can choose a local, remote, or Docker source where the destination supports it; SSH rsync requires a local source. It checks the source and destination, then prints read-only `erawan backup plan ...` and paste-ready `erawan backup run ...` commands. For SSH it shows the offered host-key fingerprint and requires you to enter the independently verified value. It does not start the backup. The [user guide](docs/user-guide.md#guided-setup-with-the-wizard) shows a sample session.
+For guided setup, run `erawan wizard`. The 🧙 wizard can prepare a new job on a mounted local drive, Cloudflare R2, AWS S3, another configured rclone remote, a running Docker container, or a Linux SSH peer using rsync. It can choose a local, remote, Docker or Android phone source where the destination supports it; SSH rsync requires a local source, and a phone source needs a mounted local destination. It checks the source and destination, then prints read-only `erawan backup plan ...` and paste-ready `erawan backup run ...` commands. For SSH it shows the offered host-key fingerprint and requires you to enter the independently verified value. It does not start the backup. The [user guide](docs/user-guide.md#guided-setup-with-the-wizard) shows a sample session.
 
 Choose either provider. Follow one column to set `BACKUP_DEST`, then run the same backup command for both.
 

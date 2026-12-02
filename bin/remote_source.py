@@ -16,6 +16,7 @@ from locations import backend_type, drive_folder_id, is_remote, join, normalize,
 from docker_endpoint import host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
 from size_tree import json_array_items
+import adb_endpoint
 
 
 class RemoteFile:
@@ -345,7 +346,49 @@ class DockerSource(RemoteSource):
         return super().load_inventory(state)
 
 
+class AdbSource(RemoteSource):
+    """A folder on an Android phone over USB, cataloged and hashed on the phone.
+
+    Read-only: nothing writes to or deletes from the phone. The serial is
+    resolved once, when the source is opened; ``check`` re-resolves it before
+    every batch, so ``adb://usb`` cannot silently switch to another phone.
+    """
+
+    def __init__(self, location: str, serial: str | None = None):
+        self.location = adb_endpoint.normalize(location)
+        self.requested, self.path = adb_endpoint.split(self.location)
+        self.serial = serial or adb_endpoint.resolve(self.location)
+        self.inventory = {}
+        self.inventory_loaded = False
+        self.omitted = {}
+        self.model = None
+
+    @property
+    def name(self):
+        return self.path.rstrip('/').rsplit('/', 1)[-1] or self.serial
+
+    @property
+    def rclone_path(self):
+        raise ValueError('An Android phone source is copied over adb, not rclone')
+
+    def check(self):
+        """Stop when the phone is gone or another phone answers for the location."""
+        adb_endpoint.resolve(self.location, expected=self.serial)
+
+    def is_dir(self):
+        return adb_endpoint.is_dir(self.serial, self.path)
+
+    def inventory_error(self, detail):
+        return f'Phone source inventory incomplete: {detail}'
+
+    def scan(self, inventory):
+        for relative, record in sorted(adb_endpoint.catalog(self.serial, self.path).items()):
+            self.admit(relative, record['size'], record['modified'], inventory)
+
+
 def source_from_location(location, drive_docs=None):
+    if adb_endpoint.is_adb(location):
+        return AdbSource(str(location))
     if is_docker(location):
         return DockerSource(str(location))
     if is_remote(location):

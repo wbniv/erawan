@@ -32,7 +32,8 @@ from locations import backend_type, destination_error, is_remote, remote_metadat
 from docker_endpoint import DockerEndpointChanged
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
-from remote_source import DockerSource, GoogleDriveSource, RemoteSource, source_from_location
+from remote_source import AdbSource, DockerSource, GoogleDriveSource, RemoteSource
+from remote_source import source_from_location
 from catalog_revision import (active_revision, atomic_json, catalog_names,
                               clean_committed_proposal, recover_adoption,
                               snapshot_metadata)
@@ -42,6 +43,7 @@ from quarantine import (Quarantine, classify, destination_kind, overlaps, parse_
 import multipart
 import windows
 import rsync_transport
+import adb_transport
 
 
 POLL_SECONDS = 3
@@ -1212,6 +1214,8 @@ def check_job_binding(state, source, dest, excludes, require_mount,
     if isinstance(source, RemoteSource):
         if isinstance(source, DockerSource):
             binding['source_docker_identity'] = docker_binding(source.location)
+        elif isinstance(source, AdbSource):
+            binding['source_phone_serial'] = source.serial
         else:
             name, _ = split_remote(source)
             identity = remote_metadata(name)
@@ -1346,6 +1350,14 @@ def validate_job_arguments(source, state, excludes, dest, require_mount,
             docker_host_path(dest, allow_missing=True)
     if not source.is_dir():
         raise ValueError(f'Source is not a directory: {source}')
+    if isinstance(source, AdbSource):
+        if not Path(dest).is_absolute():
+            raise ValueError('An Android phone source copies to a local or mounted directory '
+                             'for now; give an absolute --dest path')
+        if require_mount or one_file_system:
+            raise ValueError('--require-mount and --one-file-system apply only to local sources')
+        adb_transport.check_binding(state, source, str(Path(dest).resolve()), excludes)
+        return
     if isinstance(source, RemoteSource):
         if require_mount or one_file_system:
             raise ValueError('--require-mount and --one-file-system apply only to local sources')
@@ -1595,7 +1607,8 @@ def main():
     parser = argparse.ArgumentParser(prog='erawan backup run', description=__doc__)
     parser.add_argument('paths', nargs='*', metavar='PATH',
                         help='SOURCE DEST shorthand; provide exactly two paths')
-    parser.add_argument('--source', help='local directory, configured rclone remote, or docker://CONTAINER/path')
+    parser.add_argument('--source', help='local directory, configured rclone remote, '
+                        'docker://CONTAINER/path, or adb://SERIAL/path (Android phone over USB)')
     parser.add_argument('--exclude-file', type=Path,
                         help='editable relative-path exclusion list (default: JOB_STATE/exclude.txt)')
     parser.add_argument('--state-dir', type=Path,
@@ -1773,7 +1786,7 @@ def main():
                            if saved_options_path.exists() else None)
         quarantine_location = (quarantine_root(args.dest, state.name)
                                if quarantine_days else None)
-        if (quarantine_location and not isinstance(source, DockerSource) and
+        if (quarantine_location and not isinstance(source, (DockerSource, AdbSource)) and
                 overlaps(quarantine_location, str(source))):
             raise ValueError(f'Quarantine folder {quarantine_location} overlaps the source')
     except (OSError, ValueError) as exc:
@@ -1841,6 +1854,11 @@ def main():
             memory_notes = []
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
+    if isinstance(source, AdbSource):
+        try:
+            return adb_transport.run(args, source, state, excludes, planned, sys.modules[__name__])
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            parser.error(str(exc))
     if args.dest.startswith('ssh://'):
         try:
             return rsync_transport.run(args, source, state, excludes, planned, sys.modules[__name__])

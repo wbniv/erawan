@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 from docker_endpoint import is_docker
+from adb_endpoint import is_adb
 import quarantine
 import re
 import struct
@@ -349,7 +350,10 @@ def route_lines(status):
     destination = status.get('destination') or 'unknown destination'
     destination_icon = ('🐳' if is_docker(destination) else
                         '💾' if Path(destination).is_absolute() else '☁')
-    source_icon = '🐳' if is_docker(source) else '☁' if status.get('drive_docs') else '📁'
+    source_icon = ('🐳' if is_docker(source) else '📱' if is_adb(source) else
+                   '☁' if status.get('drive_docs') else '📁')
+    if is_adb(source) and status.get('phone_serial'):
+        source += f" · {status.get('phone_model') or 'Android phone'} {status['phone_serial']}"
     if status.get('drive_docs'):
         source += ' · Google Drive'
     phase = status.get('phase')
