@@ -154,6 +154,21 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 - **Source safety.** Same rule as remote and Docker sources: **never delete from the phone** until phase 3, and even then only as an explicit flag after full verification.
 - **Phone asleep.** adb keeps working with the screen off while USB is connected. Over Wi‑Fi, Android may drop Wireless debugging on sleep. That's a phase 5 problem.
 
+## Docs
+
+Every phase updates the docs in the same commit as its code. Phase 1 is not done until all of these are:
+
+| Doc | Phase 1 change |
+|---|---|
+| [`README.md`](../../README.md) | Add Android phones to the source list in the opening paragraphs and to **Requirements** (`adb` on `PATH`, USB debugging). Add a phone node to the "How it works" Mermaid diagram. |
+| [`docs/user-guide.md`](../user-guide.md) | New **Android phone paths** section beside *Docker container paths* and *Rsync over SSH*: the `adb://SERIAL/path` and `adb://usb/path` forms, turning on USB debugging (and that Wireless debugging is a different switch), what each `erawan phone list` state means and how to fix it, `/sdcard` normalisation, and the read‑only guarantee. Add a wizard sample session for the new "Android phone" choice under *Guided setup with the wizard*. |
+| [`docs/technical-spec.md`](../technical-spec.md) | New **Android phone endpoints** section beside *Docker container endpoints*: the location grammar and refusals, serial binding and `PhoneEndpointChanged`, the user‑owned adb server (never the device coordinator's), the on‑phone catalog and SHA‑256, and the copy method chosen from the phase 1 measurements. |
+| [`man/man1/erawan.1`](../../man/man1/erawan.1) | `phone list` (with `--wait` and `--json`), and `adb://` in the SOURCE description. |
+| [`docs/quick-start.md`](../quick-start.md) | One short "back up a phone folder" example, if it fits the page's two use cases. Otherwise a link to the user guide section. |
+| Phase 0 | A *Phone over SSH (Termux)* subsection in the user guide, showing the existing `ssh://` route. It ships before phase 1, since it is docs only. |
+
+Later phases add their own rows: `--include-from` and the guards (phase 2), source deletion (3), phone destinations (4), and MTP and Wi‑Fi (5). The landing page on indri.studio changes only once phones are released, and as a separate item.
+
 ## Open questions for Will
 
 1. ~~**Where does the Flud parser live:** in Erawan or in torrent‑tv?~~ **Answered (Will, 2026‑12‑02): Flud isn't involved in Erawan.** The parser stays in torrent‑tv, and Erawan takes a generic `--include-from FILE`.
@@ -190,3 +205,4 @@ None. No cloud resources. Everything runs on the local machine and the phone.
 6. `adb://sdcard/../etc` and other unsafe paths are refused with the same messages as `docker://`.
 7. The phone's file count and bytes are unchanged after the job (no source deletion in phase 1).
 8. Unit tests for `adb_endpoint.split/normalize/join/parent` pass in the existing test suite.
+9. Every row of the phase 1 table under **Docs** is done: `grep -n 'adb://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1` finds the new sections, `man -l man/man1/erawan.1` shows `phone list`, and the user guide section renders with no warnings in `task md`.
