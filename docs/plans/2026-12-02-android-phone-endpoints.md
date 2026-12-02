@@ -22,7 +22,7 @@ adb://3A131FDJG005WF/storage/emulated/0/Download/torrents
 adb://usb/storage/emulated/0/DCIM          # the only USB phone attached
 ```
 
-The aim isn't one phone. It's the phones like it: Will's Pixel, family phones without developer mode, the coordinator's test phones. Those differ in how they can be reached, which is why the option space is large.
+The aim isn't one phone. It's the phones like it: Will's Pixel, and family phones without developer mode. The device coordinator's phones are excluded: the two tools stay separate (Will, 2026‑12‑02). These phones differ in how they can be reached, which is why the option space is large.
 
 ## The option space
 
@@ -33,7 +33,6 @@ flowchart TB
     job[Erawan job<br/>adb://… source] --> t{Transport}
     t --> adbusb[adb over USB<br/>fast · needs USB debugging]
     t --> adbwifi[adb over Wi‑Fi<br/>no cable · pairing · slower]
-    t --> broker[Through the device coordinator<br/>its phones · its leases]
     t --> mtp[MTP<br/>no developer mode · fragile]
     t --> sshp[SSH on the phone<br/>Termux sshd · works today via ssh://]
     job --> s{Selection}
@@ -44,7 +43,6 @@ flowchart TB
     w --> manual[Manual run]
     w --> plug[On plug‑in<br/>udev USB event]
     w --> sched[Schedule<br/>while reachable]
-    w --> coord[Coordinator event<br/>device came online]
 ```
 
 ### Transports
@@ -53,7 +51,6 @@ flowchart TB
 |---|---|---|---|---|---|
 | **adb over USB** | USB debugging + one‑time Allow | **37 MB/s** measured (Pixel 8 Pro, `adb pull`) | yes: toybox `sha256sum` | yes (`pull -a`) | Recommended first. `adb -d` / `-s SERIAL`. |
 | **adb over Wi‑Fi** | Wireless debugging, paired | Wi‑Fi bound, 10–40 MB/s expected, not measured | yes | yes | Port changes on every toggle. Pairing flow needed. |
-| **Coordinator broker** | nothing new for phones it manages | as Wi‑Fi | yes | yes | Its adb server is private (`/var/lib/wf-device-coordinator/adb.sock`, 0700). It would need a file pull/push job type with leases. Cross‑project. |
 | **MTP** (libmtp, `go-mtpfs`, kio‑mtp) | "File transfer" mode only | not measured | **no**: must hash after copy | no | The only route to phones without developer mode. **In scope for phase 5** (Will, 2026‑12‑02). One client at a time. |
 | **SSH on the phone** (Termux `sshd` + `rsync`) | Termux, keys | Wi‑Fi bound | yes (rsync) | yes | **Works today** through Erawan's existing `ssh://` rsync transport. Documentation only, no code. |
 | **sshfs or KDE Connect mount** | KDE Connect app | Wi‑Fi bound | no | partial | Works today as a "mounted local filesystem" source. Fragile on long jobs. |
@@ -76,11 +73,10 @@ The Flud parser already exists as [`torrent-tv/tools/flud_status.py`](https://gi
 - **Manual** (`erawan backup run …`): phase 1.
 - **On plug‑in:** a udev rule for the phone's USB serial starts a "drain" job. The serial is visible even in MTP‑only mode (`iSerial 3A131FDJG005WF`).
 - **Scheduled while reachable**, for phones on Wi‑Fi.
-- **Coordinator event:** the coordinator already knows when its phones come online.
 
 ## Recommendation
 
-Build **adb over USB as a read‑only source first**, with the phone doctor and the Flud selector. Document the **SSH‑on‑phone** route straight away, since it costs nothing. Leave MTP, the coordinator broker, the destination direction and triggers for later phases. Each one is independent once the endpoint exists.
+Build **adb over USB as a read‑only source first**, with the phone doctor and the Flud selector. Document the **SSH‑on‑phone** route straight away, since it costs nothing. Leave MTP, Wi‑Fi, the destination direction and triggers for later phases. Each one is independent once the endpoint exists.
 
 ```mermaid
 flowchart LR
@@ -88,7 +84,7 @@ flowchart LR
     p1 --> p2[Phase 2<br/>app selectors<br/>flud:complete · partial‑guard]
     p2 --> p3[Phase 3<br/>delete after verify<br/>free phone space]
     p1 --> p4[Phase 4<br/>adb:// destination]
-    p1 --> p5[Phase 5<br/>Wi‑Fi · MTP · coordinator]
+    p1 --> p5[Phase 5<br/>MTP · Wi‑Fi]
     p3 --> p6[Phase 6<br/>drain on plug‑in]
 ```
 
@@ -145,13 +141,13 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 2 | `--select flud:complete`, `--select camera`, `--no-partial-guard` | an include list from app state |
 | 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. For Flud, print the torrents to remove in the app. |
 | 4 | `adb://` as `--dest` | push media to a phone, verified on the phone |
-| 5 | `mtp://SERIAL/…` (family phones, no developer mode), `adb://wifi:SERIAL/…`, `coordinator://DEVICE/…` | other transports behind the same endpoint. MTP copies are hashed after the copy, because the phone can't hash over MTP. The job holds the MTP session for its whole run, and `phone list` names any other program holding it. |
+| 5 | `mtp://SERIAL/…` (family phones, no developer mode), `adb://wifi:SERIAL/…` | other transports behind the same endpoint. MTP copies are hashed after the copy, because the phone can't hash over MTP. The job holds the MTP session for its whole run, and `phone list` names any other program holding it. |
 | 6 | `erawan phone drain --install-udev` | run a saved job when that phone is plugged in |
 
 ## Design notes
 
 - **Module.** A new `bin/adb_endpoint.py` mirrors `docker_endpoint.py`: `is_adb`, `split`, `normalize`, `join`, `parent`, the same refusal of `..`, empty or control‑character components, and a `PhoneEndpointChanged` error when the serial behind `adb://usb` changes mid‑job.
-- **Which adb server.** Erawan uses the **user's own** adb server and always addresses one serial (`-s`). It never runs `adb connect` against phones the device coordinator manages over Wi‑Fi, because two servers fighting over one wireless connection drops both. The coordinator route (phase 5) goes through the coordinator, never around it.
+- **Which adb server.** Erawan uses the **user's own** adb server and always addresses one serial (`-s`). **Erawan and the device coordinator stay separate** (Will, 2026‑12‑02): Erawan never runs `adb connect` against, or otherwise reaches, a phone the coordinator manages. Two adb servers fighting over one wireless connection drop both. Connections that help without coupling the tools are tracked in the two projects' TODOs.
 - **Catalog on the phone.** One `find … -printf` pass and batched `sha256sum`, so nothing is pulled twice. toybox on Android 17 has both. Older or OEM builds may lack `-printf`; fall back to `stat -c`.
 - **Paths.** Normalise `/sdcard` and `/storage/self/primary` to `/storage/emulated/0`, and quote names safely (episode names carry spaces and brackets).
 - **Copy.** Prefer `adb exec-out tar -c` per batch, streaming many small files at once; use `pull -a` for large files. Measure both in phase 1, since the 37 MB/s figure is for `pull -a` only.
@@ -162,7 +158,7 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 
 1. **Where does the Flud parser live:** in Erawan (selectors are Erawan's concern, and torrent‑tv imports it) or in torrent‑tv (Erawan vendors a copy)? Recommendation: Erawan owns it, with torrent‑tv depending on Erawan.
 2. ~~**Family phones without developer mode.** Is MTP worth phase 5, or is the answer "install Termux"?~~ **Answered (Will, 2026‑12‑02): yes, MTP is in phase 5.** Family phones get `mtp://SERIAL/…` with no developer mode and no Termux.
-3. **Coordinator phones.** Should Erawan ever reach the coordinator's phones, or keep the two tools separate?
+3. ~~**Coordinator phones.** Should Erawan ever reach the coordinator's phones, or keep the two tools separate?~~ **Answered (Will, 2026‑12‑02): separate.** The coordinator transport and trigger are removed from the option space. Helpful, loosely coupled connections went to TODO: Erawan's `phone list` marks coordinator‑managed phones as hands‑off, and the coordinator gets an offsite backup of its exports through Erawan.
 4. **Destination direction.** Is pushing media to a phone a real need, or just symmetry?
 
 ## Mockups
