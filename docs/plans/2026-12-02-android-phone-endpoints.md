@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phase 1 is ready to build. Nothing built yet.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1, 6, 8 and 9 pass; steps 2 to 5 and 7 need the Pixel on USB and are not run yet.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -160,12 +160,12 @@ Every phase updates the docs in the same commit as its code. Phase 1 is not done
 
 | Doc | Phase 1 change |
 |---|---|
-| [`README.md`](../../README.md) | Add Android phones to the source list in the opening paragraphs and to **Requirements** (`adb` on `PATH`, USB debugging). Add a phone node to the "How it works" Mermaid diagram. |
-| [`docs/user-guide.md`](../user-guide.md) | New **Android phone paths** section beside *Docker container paths* and *Rsync over SSH*: the `adb://SERIAL/path` and `adb://usb/path` forms, turning on USB debugging (and that Wireless debugging is a different switch), what each `erawan phone list` state means and how to fix it, `/sdcard` normalisation, and the read‑only guarantee. Add a wizard sample session for the new "Android phone" choice under *Guided setup with the wizard*. |
-| [`docs/technical-spec.md`](../technical-spec.md) | New **Android phone endpoints** section beside *Docker container endpoints*: the location grammar and refusals, serial binding and `PhoneEndpointChanged`, the user‑owned adb server (never the device coordinator's), the on‑phone catalog and SHA‑256, and the copy method chosen from the phase 1 measurements. |
-| [`man/man1/erawan.1`](../../man/man1/erawan.1) | `phone list` (with `--wait` and `--json`), and `adb://` in the SOURCE description. |
-| [`docs/quick-start.md`](../quick-start.md) | One short "back up a phone folder" example, if it fits the page's two use cases. Otherwise a link to the user guide section. |
-| Phase 0 | A *Phone over SSH (Termux)* subsection in the user guide, showing the existing `ssh://` route. It ships before phase 1, since it is docs only. |
+| [`README.md`](../../README.md) | ~~Add Android phones to the source list in the opening paragraphs and to **Requirements** (`adb` on `PATH`, USB debugging). Add a phone node to the "How it works" Mermaid diagram.~~ Done in `48c6fa0`. |
+| [`docs/user-guide.md`](../user-guide.md) | ~~New **Android phone paths** section beside *Docker container paths* and *Rsync over SSH*: the `adb://SERIAL/path` and `adb://usb/path` forms, turning on USB debugging (and that Wireless debugging is a different switch), what each `erawan phone list` state means and how to fix it, `/sdcard` normalisation, and the read‑only guarantee. Add a wizard sample session for the new "Android phone" choice under *Guided setup with the wizard*.~~ Done in `48c6fa0`. |
+| [`docs/technical-spec.md`](../technical-spec.md) | ~~New **Android phone endpoints** section beside *Docker container endpoints*: the location grammar and refusals, serial binding and `PhoneEndpointChanged`, the user‑owned adb server (never the device coordinator's), the on‑phone catalog and SHA‑256,~~ and the copy method chosen from the phase 1 measurements. Done in `48c6fa0` except the measurement: the spec names the default method (tar below 8 MiB, `pull -a` above); measuring tar against `pull -a` needs the Pixel on USB. |
+| [`man/man1/erawan.1`](../../man/man1/erawan.1) | ~~`phone list` (with `--wait` and `--json`), and `adb://` in the SOURCE description.~~ Done in `48c6fa0`. |
+| [`docs/quick-start.md`](../quick-start.md) | ~~One short "back up a phone folder" example, if it fits the page's two use cases. Otherwise a link to the user guide section.~~ Done in `48c6fa0`. |
+| Phase 0 | ~~A *Phone over SSH (Termux)* subsection in the user guide, showing the existing `ssh://` route. It ships before phase 1, since it is docs only.~~ Done in `66130c6`; the subsection uses an rclone SFTP source, because `ssh://` is a destination only. |
 
 Later phases add their own rows: `--include-from` and the guards (phase 2), source deletion (3), phone destinations (4), and MTP and Wi‑Fi (5). The landing page on indri.studio changes only once phones are released, and as a separate item.
 
@@ -198,11 +198,122 @@ None. No cloud resources. Everything runs on the local machine and the phone.
 ## Verification (phase 1)
 
 1. `erawan phone list` with the Pixel unplugged prints the "none attached" state and exits 0.
+
+    ```text
+    $ lsusb | grep 18d1; echo "lsusb-18d1-exit=$?"
+    lsusb-18d1-exit=1
+    $ ERAWAN_ADB=/opt/wf-device-coordinator/bin/adb erawan phone list; echo "exit=$?"
+    📱 Android phones
+      No phone on USB.
+      To add one:
+        · Plug it in with a data cable (some cables only charge).
+        · Turn on Developer options → USB debugging.
+    exit=0
+    ```
+
+    **PASS.** Run with `ERAWAN_ADB` because `adb` is not on `PATH` on this machine; the only binary is `/opt/wf-device-coordinator/bin/adb`.
+
 2. With the Pixel plugged in and USB debugging **off**, `erawan phone list` reports `mtp-only` and names the USB debugging switch.
+
+    ```text
+    NOT RUN: the Pixel was not on USB on 2026-12-02 (lsusb shows no 18d1 device). Needs Will to plug it in with USB debugging off.
+    ```
+
+    **PENDING** (needs the phone).
+
 3. With USB debugging on and not yet allowed, it reports `unauthorized`. After Allow it reports `ready`.
+
+    ```text
+    NOT RUN: needs the Pixel on USB with USB debugging on, before and after tapping Allow.
+    ```
+
+    **PENDING** (needs the phone).
+
 4. `erawan backup plan adb://usb/storage/emulated/0/Download/torrents ~/tmp/phone-test` lists the same files as `adb -d shell ls /storage/emulated/0/Download/torrents`.
+
+    ```text
+    NOT RUN: needs the Pixel ready on USB.
+    ```
+
+    **PENDING** (needs the phone).
+
 5. `erawan backup run` of a 3‑file fixture folder on the phone copies all three, and the SHA‑256 on the phone equals the SHA‑256 of each copy.
+
+    ```text
+    NOT RUN: needs the Pixel ready on USB. The same flow passes against tests/fixtures/fake_adb.py in tests/test_adb_endpoint.py (PhoneJobTests).
+    ```
+
+    **PENDING** (needs the phone). This step also measures `adb exec-out tar` against `adb pull -a` for the technical spec.
+
 6. `adb://sdcard/../etc` and other unsafe paths are refused with the same messages as `docker://`.
+
+    ```text
+    $ for loc in 'sdcard/../etc' 'usb/storage//emulated' 'usb/storage/./emulated' $'usb/storage/line\nfeed'; do
+        for scheme in adb docker; do printf '%s://%q → ' "$scheme" "$loc"
+        erawan backup plan "$scheme://$loc" /run/media/will/worktrees/x 2>&1 | tail -1; done; done
+    adb://sdcard/../etc → erawan backup plan: error: Android phone location cannot contain empty, . or .. path components
+    docker://sdcard/../etc → erawan backup plan: error: Docker location cannot contain empty, . or .. path components
+    adb://usb/storage//emulated → erawan backup plan: error: Android phone location cannot contain empty, . or .. path components
+    docker://usb/storage//emulated → erawan backup plan: error: Docker location cannot contain empty, . or .. path components
+    adb://usb/storage/./emulated → erawan backup plan: error: Android phone location cannot contain empty, . or .. path components
+    docker://usb/storage/./emulated → erawan backup plan: error: Docker location cannot contain empty, . or .. path components
+    adb://$'usb/storage/line\nfeed' → erawan backup plan: error: Android phone location cannot contain control characters
+    docker://$'usb/storage/line\nfeed' → erawan backup plan: error: Docker location cannot contain control characters
+    ```
+
+    **PASS.** Same rule and wording as `docker://`; only the endpoint name in the message differs.
+
 7. The phone's file count and bytes are unchanged after the job (no source deletion in phase 1).
+
+    ```text
+    NOT RUN: needs the Pixel ready on USB. The fake-phone test checks size, mtime and SHA-256 of every phone file before and after the job.
+    ```
+
+    **PENDING** (needs the phone).
+
 8. Unit tests for `adb_endpoint.split/normalize/join/parent` pass in the existing test suite.
+
+    ```text
+    $ python3 -m pytest -q tests/test_adb_endpoint.py -k SpellingTests
+    ....                                                        [100%]
+    4 passed, 20 deselected, 13 subtests passed in 0.10s
+    $ python3 -m pytest -q tests
+    503 passed, 14 skipped, 144 subtests passed in 780.28s (0:13:00)
+    ```
+
+    **PASS.**
+
 9. Every row of the phase 1 table under **Docs** is done: `grep -n 'adb://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1` finds the new sections, `man -l man/man1/erawan.1` shows `phone list`, and the user guide section renders with no warnings in `task md`.
+
+    ```text
+    $ grep -n 'adb://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1 | cut -c1-90
+    docs/technical-spec.md:13:`adb://SERIAL/absolute/path` and `adb://usb/absolute/path` are typed locations
+    docs/technical-spec.md:17:**Serial binding.** `resolve(location, expected=None)` maps `usb` to the only US
+    README.md:9:The source can be a readable local directory, a configured rclone remote (including a
+    docs/user-guide.md:73:  Folder on the phone [adb://3A131FDJG005WF/storage/emulated/0/DCIM]:
+    docs/user-guide.md:74:  ✓ Readable directory: adb://3A131FDJG005WF/storage/emulated/0/DCIM
+    docs/user-guide.md:84:  --source adb://3A131FDJG005WF/storage/emulated/0/DCIM \
+    docs/user-guide.md:316:An Android phone can be a backup **source** over USB, through `adb`. Write the fol
+    docs/user-guide.md:320:erawan backup plan adb://usb/storage/emulated/0/DCIM /run/media/you/card/phone-dc
+    docs/user-guide.md:321:erawan backup run adb://3A131FDJG005WF/storage/emulated/0/Download/torrents /run/
+    docs/user-guide.md:322:erawan directories browse adb://usb/storage/emulated/0
+    docs/user-guide.md:343:**One job, one phone.** `adb://usb` is resolved to a serial when a job starts, and
+    man/man1/erawan.1:45:.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
+    man/man1/erawan.1:654:.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
+    man/man1/erawan.1:657:over USB, adb://SERIAL/absolute/path or adb://usb/absolute/path, to copy.
+    man/man1/erawan.1:661:An adb:// source is read through the user's own adb server, always with
+    man/man1/erawan.1:663:run. adb://usb means the only phone ready on USB; the job binds the serial it
+    man/man1/erawan.1:664:resolved and stops (exit 4) when another phone answers for adb://usb or the
+    man/man1/erawan.1:1012:erawan backup plan adb://usb/storage/emulated/0/DCIM \\
+    man/man1/erawan.1:1014:erawan backup run adb://usb/storage/emulated/0/DCIM \\
+    man/man1/erawan.1:1062:The adb client used for adb:// sources and phone list, when adb is not on
+    $ man -l man/man1/erawan.1 | grep -n "phone list"
+    44:       erawan phone list [--wait [--timeout SECONDS]] [--json]
+    517:       phone list
+    952:       erawan phone list
+    $ ~/python-tui-lib/scripts/md-to-html.sh docs/user-guide.md
+    Style: j-bladerunner
+    /home/will/tmp/user-guide.html (1025 KB)
+    ```
+
+    **PASS.** Erawan has no Taskfile, so `task md` was run as the script it wraps, `md-to-html.sh`; it printed no warnings.
