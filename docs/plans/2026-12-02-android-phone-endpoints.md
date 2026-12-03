@@ -197,7 +197,7 @@ Later phases add their own rows: `--include-from` and the guards (phase 2), sour
 2. ~~**Family phones without developer mode.** Is MTP worth phase 5, or is the answer "install Termux"?~~ **Answered (Will, 2026‑12‑02): yes, MTP is in phase 5.** Family phones get `mtp://SERIAL/…` with no developer mode and no Termux.
 3. ~~**Coordinator phones.** Should Erawan ever reach the coordinator's phones, or keep the two tools separate?~~ **Answered (Will, 2026‑12‑02): separate.** The coordinator transport and trigger are removed from the option space. Helpful, loosely coupled connections went to TODO: Erawan's `phone list` marks coordinator‑managed phones as hands‑off, and the coordinator gets an offsite backup of its exports through Erawan.
 4. ~~**Destination direction.** Is pushing media to a phone a real need, or just symmetry?~~ **Answered (Will, 2026‑12‑02): a real need, lower priority.** It stays as phase 4, after selection and deletion.
-5. **Coordinator exception for the Pixel.** Should the coordinator let the desktop user reach the Pixel on KDE Connect's ports (1714–1764) only, so that `kdeconnect://` works for a managed phone? Without it, the Pixel stays USB‑only for Erawan. *Open, asked 2026‑12‑03.*
+5. **Coordinator exception for the Pixel.** ~~Should the coordinator let the desktop user reach the Pixel on KDE Connect's ports only?~~ **Reframed (Will, 2026‑12‑03): "i don't like coordinator having exclusive control over my phone (especially) or any device".** The question moved to the coordinator's TODO as a T4 design item: scope its firewall to control channels, add a "release device" switch, and treat personal devices as guests. Once a phone is released, `kdeconnect://` and `adb://` work for it like any other phone.
 
 ## Mockups
 
