@@ -35,6 +35,7 @@ flowchart TB
     t --> adbwifi[adb over Wi‑Fi<br/>no cable · pairing · slower]
     t --> mtp[MTP<br/>no developer mode · fragile]
     t --> sshp[SSH on the phone<br/>Termux sshd · works today via ssh://]
+    t --> kdec[KDE Connect<br/>no cable · no developer mode<br/>typical users]
     job --> s{Selection}
     s --> paths[Paths + exclusion file<br/>as today]
     s --> incl[Include list from an outside tool<br/>--include-from FILE]
@@ -53,7 +54,26 @@ flowchart TB
 | **adb over Wi‑Fi** | Wireless debugging, paired | Wi‑Fi bound, 10–40 MB/s expected, not measured | yes | yes | Port changes on every toggle. Pairing flow needed. |
 | **MTP** (libmtp, `go-mtpfs`, kio‑mtp) | "File transfer" mode only | not measured | **no**: must hash after copy | no | The only route to phones without developer mode. **In scope for phase 5** (Will, 2026‑12‑02). One client at a time. |
 | **SSH on the phone** (Termux `sshd` + `rsync`) | Termux, keys | Wi‑Fi bound | yes (rsync) | yes | **Works today** through Erawan's existing `ssh://` rsync transport. Documentation only, no code. |
-| **sshfs or KDE Connect mount** | KDE Connect app | Wi‑Fi bound | no | partial | Works today as a "mounted local filesystem" source. Fragile on long jobs. |
+| **sshfs or KDE Connect mount** | KDE Connect app | Wi‑Fi bound | no | partial | Works today as a "mounted local filesystem" source. Fragile on long jobs. **Becomes the wireless route for typical users:** see below. |
+
+### Wireless for typical users: KDE Connect
+
+Will, 2026‑12‑03: *"i'd prefer not to use a cable, but i'd also want typical users to be able to do, too"*. Every adb route needs developer mode and Termux needs a side‑loaded app, so neither fits a typical user. KDE Connect does:
+- **On the phone:** one Play Store app, with no developer mode. Pairing takes one tap on each side.
+- **On the computer:** built into KDE Plasma, available as GSConnect on GNOME, and with Windows and macOS builds too.
+- **Underneath:** its file browsing is SFTP. The computer's daemon gets a per‑session password from the phone and mounts the phone's storage with `sshfs` at `/run/user/UID/DEVICE_ID/`.
+
+A new endpoint, `kdeconnect://DEVICE/PATH`, names the phone by its KDE Connect name or id:
+- **Mount:** the endpoint asks the daemon over D‑Bus to mount the phone (`/modules/kdeconnect/devices/ID/sftp`, `mountAndWait`) and reads through `mountPoint`.
+- **Long jobs:** it checks that mount before every batch and asks for a remount when the phone drops off Wi‑Fi. That fixes the "fragile on long jobs" problem.
+- **Verifying:** the phone's SFTP server is expected to offer no shell, which phase 1 should confirm. So copies are verified the way MTP copies will be, by hashing after the copy and re‑reading the staged file when in doubt. An include list or outside checksums, such as torrent piece hashes, make that a full proof.
+- **`erawan phone list`:** gains a KDE Connect section, showing each paired phone as reachable or not with one line of advice. An unreachable phone gets "open KDE Connect on the phone", or "blocked by this host's firewall" when a probe is rejected locally.
+
+Alternatives considered:
+- **Quick Share:** push‑only. The person starts every transfer on the phone, so Erawan can't plan, resume or verify a job.
+- **Syncthing:** continuously mirrors whole folders. That's a different tool, and Erawan could already read the mirrored folder as a local source.
+
+**A coordinator‑managed phone still needs the coordinator's consent.** Its firewall rejects all traffic to registered device addresses (see Design notes). For Will's Pixel, the narrowest fix is a per‑device exception in `refresh-network.py` that lets the desktop user reach that one address on KDE Connect's ports (TCP/UDP 1714–1764) and nothing else. That fix is also what restores KDE Connect's notifications and clipboard. Typical users have no coordinator, so this applies only here.
 
 ### Selection: knowing what is safe to take
 
@@ -138,6 +158,7 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 1 | `erawan backup plan adb://SERIAL/PATH DEST` | catalog on the phone, show counts, sizes and the batches |
 | 1 | `erawan backup run adb://SERIAL/PATH DEST` | copy and verify, with normal `status` / `watch` / `remaining` |
 | 1 | `erawan wizard` | new "Android phone" source choice that lists phones in `ready` state |
+| 1b | `kdeconnect://DEVICE/PATH` source, a KDE Connect section in `erawan phone list` | wireless copies for typical users through KDE Connect's SFTP mount, hashed after the copy. **Next after phase 1** (Will, 2026‑12‑03: no cable, typical users). |
 | 2 | `--include-from FILE`, `--select camera`, `--select quiet:MIN`, `--no-partial-guard` | generic guards, plus an include list written by any outside tool |
 | 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. Any app that tracks those files (a torrent client, a gallery) is the person's to tidy up. |
 | 4 | `adb://` as `--dest` | push media to a phone, verified on the phone. **A real need, lower priority** (Will, 2026‑12‑02). |
@@ -176,6 +197,7 @@ Later phases add their own rows: `--include-from` and the guards (phase 2), sour
 2. ~~**Family phones without developer mode.** Is MTP worth phase 5, or is the answer "install Termux"?~~ **Answered (Will, 2026‑12‑02): yes, MTP is in phase 5.** Family phones get `mtp://SERIAL/…` with no developer mode and no Termux.
 3. ~~**Coordinator phones.** Should Erawan ever reach the coordinator's phones, or keep the two tools separate?~~ **Answered (Will, 2026‑12‑02): separate.** The coordinator transport and trigger are removed from the option space. Helpful, loosely coupled connections went to TODO: Erawan's `phone list` marks coordinator‑managed phones as hands‑off, and the coordinator gets an offsite backup of its exports through Erawan.
 4. ~~**Destination direction.** Is pushing media to a phone a real need, or just symmetry?~~ **Answered (Will, 2026‑12‑02): a real need, lower priority.** It stays as phase 4, after selection and deletion.
+5. **Coordinator exception for the Pixel.** Should the coordinator let the desktop user reach the Pixel on KDE Connect's ports (1714–1764) only, so that `kdeconnect://` works for a managed phone? Without it, the Pixel stays USB‑only for Erawan. *Open, asked 2026‑12‑03.*
 
 ## Mockups
 
