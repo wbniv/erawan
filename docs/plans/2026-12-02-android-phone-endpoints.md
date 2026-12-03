@@ -69,8 +69,23 @@ A new endpoint, `kdeconnect://DEVICE/PATH`, names the phone by its KDE Connect n
 - **Verifying:** the phone's SFTP server is expected to offer no shell, which phase 1 should confirm. So copies are verified the way MTP copies will be, by hashing after the copy and re‑reading the staged file when in doubt. An include list or outside checksums, such as torrent piece hashes, make that a full proof.
 - **`erawan phone list`:** gains a KDE Connect section, showing each paired phone as reachable or not with one line of advice. An unreachable phone gets "open KDE Connect on the phone", or "blocked by this host's firewall" when a probe is rejected locally.
 
+### No app and no developer mode: Erawan as a Quick Share receiver
+
+Will, 2026‑12‑03: *"can we support the phone directly without cable (and without developer support enabled)?"* Stock Android has no built‑in file server for a computer to pull from: MTP needs a cable, and wireless debugging is a developer option. Its one built‑in wireless route is **Quick Share**, which comes with Google Play services on every Android phone. So Erawan can't pull, but it can **receive**:
+- **Advertising:** `erawan phone receive --job JOB` announces a Quick Share target on the local network (mDNS), named for example "Erawan on HOST".
+- **Sending:** the person selects files on the phone, taps Share → Quick Share and picks Erawan. Erawan accepts only while the command is running, and shows the sender's PIN for confirmation.
+- **Filing:** received files land in `DEST/.erawan-partial/JOB` and move into place after checks. Those are the announced size, plus an optional include list or outside checksums such as torrent piece hashes. Quick Share's encrypted and authenticated channel rejects corruption in transit. Each file gets `copy` and `verify` events like any other job.
+- **Building it:** reuse an existing open‑source implementation of the protocol, such as [rquickshare](https://github.com/Martichou/rquickshare) (Rust, GPL‑3.0), as a helper process rather than reimplementing it. Phase 1 should confirm licence fit and LAN‑only operation.
+- **Limits:** the phone starts every transfer, so there's no unattended, scheduled or resumed pull. The phone and the computer must share a network. A phone managed by the device coordinator is blocked here too: the computer's replies to it hit the coordinator's firewall.
+
+| Route | On the phone | Who starts it | Scheduled |
+|---|---|---|---|
+| Quick Share receiver | nothing extra | phone | no |
+| KDE Connect (`kdeconnect://`) | one Play Store app | Erawan | yes |
+| Cloud relay (Drive source, already supported) | Drive or Photos backup | automatic | yes, limited by Drive space |
+| adb over Wi‑Fi | developer mode | Erawan | yes |
+
 Alternatives considered:
-- **Quick Share:** push‑only. The person starts every transfer on the phone, so Erawan can't plan, resume or verify a job.
 - **Syncthing:** continuously mirrors whole folders. That's a different tool, and Erawan could already read the mirrored folder as a local source.
 
 **A coordinator‑managed phone still needs the coordinator's consent.** Its firewall rejects all traffic to registered device addresses (see Design notes). For Will's Pixel, the narrowest fix is a per‑device exception in `refresh-network.py` that lets the desktop user reach that one address on KDE Connect's ports (TCP/UDP 1714–1764) and nothing else. That fix is also what restores KDE Connect's notifications and clipboard. Typical users have no coordinator, so this applies only here.
@@ -159,6 +174,7 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 1 | `erawan backup run adb://SERIAL/PATH DEST` | copy and verify, with normal `status` / `watch` / `remaining` |
 | 1 | `erawan wizard` | new "Android phone" source choice that lists phones in `ready` state |
 | 1b | `kdeconnect://DEVICE/PATH` source, a KDE Connect section in `erawan phone list` | wireless copies for typical users through KDE Connect's SFTP mount, hashed after the copy. **Next after phase 1** (Will, 2026‑12‑03: no cable, typical users). |
+| 1c | `erawan phone receive --job JOB` | Quick Share receiver: wireless, no app, no developer mode, phone‑initiated. |
 | 2 | `--include-from FILE`, `--select camera`, `--select quiet:MIN`, `--no-partial-guard` | generic guards, plus an include list written by any outside tool |
 | 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. Any app that tracks those files (a torrent client, a gallery) is the person's to tidy up. |
 | 4 | `adb://` as `--dest` | push media to a phone, verified on the phone. **A real need, lower priority** (Will, 2026‑12‑02). |
