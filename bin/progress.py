@@ -650,7 +650,10 @@ def scope_is_stale(state):
 def refresh_scope(state, wait=False):
     command = [sys.executable, str(SCOPE_SCRIPT), '--state-dir', str(state)]
     if wait:
-        subprocess.run(command, check=False)
+        # A foreground status must not queue behind another scope calculation
+        # (a slow remote source can hold scope.lock for minutes); display()
+        # then reports that eligible totals are still being calculated.
+        subprocess.run(command + ['--no-wait'], check=False)
         return None
     with (state / 'scope.log').open('a') as log:
         return subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)

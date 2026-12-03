@@ -30,12 +30,20 @@ def atomic_bytes(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state-dir', type=Path, required=True)
+    parser.add_argument('--no-wait', action='store_true',
+                        help='exit at once, leaving the last published scope in place, '
+                             'when another calculation holds the scope lock')
     args = parser.parse_args()
     state = args.state_dir
     from catalog_revision import assert_ready
     assert_ready(state)
     with (state / 'scope.lock').open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if args.no_wait else 0))
+        except BlockingIOError:
+            # Read-only callers (status, watch) never wait on a running calculation:
+            # its atomic publish of scope.json is picked up on their next refresh.
+            return
         status = json.loads((state / 'status.json').read_text())
         source = source_from_location(status['source'])
         if isinstance(source, RemoteSource):

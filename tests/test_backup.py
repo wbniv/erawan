@@ -7,6 +7,7 @@ import fcntl
 import importlib.util
 import io
 import json
+import select
 import os
 from pathlib import Path
 import subprocess
@@ -856,6 +857,72 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(active[0]['percent'], 60)
             self.assertEqual(len(active[0]['rates']), 3)
             self.assertEqual(active[0]['name'], 'folder/file with spaces.mp4')
+
+    def test_status_and_watch_do_not_wait_on_a_held_scope_lock(self):
+        # Regression (2026-12-03): `backup status` printed nothing for 150 s while
+        # another scope calculation held scope.lock over a slow sshfs source.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state, source = root / 'state', root / 'source'
+            state.mkdir()
+            source.mkdir()
+            (source / 'a').write_bytes(b'hello')
+            (state / 'all.nul').write_bytes(b'a\0')
+            exclusions = root / 'exclude.txt'
+            exclusions.write_text('')
+            (state / 'status.json').write_text(json.dumps({
+                'source': str(source), 'destination': 'r2:bucket/prefix',
+                'exclusion_file': str(exclusions), 'catalog_total': 1,
+                'catalog_index': 0, 'phase': 'copy_batches'}))
+            holder = subprocess.Popen(
+                [sys.executable, '-c',
+                 'import fcntl, sys\n'
+                 'lock = open(sys.argv[1], "w")\n'
+                 'fcntl.flock(lock, fcntl.LOCK_EX)\n'
+                 'print("locked", flush=True)\n'
+                 'sys.stdin.read()\n',
+                 str(state / 'scope.lock')],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline(), 'locked\n')
+                # The timeout only guards against a hang; success is the prompt exit.
+                status = subprocess.run(
+                    [sys.executable, str(BIN / 'progress.py'), '--state-dir', str(state)],
+                    capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual(status.returncode, 0, status.stderr)
+                self.assertIn('Recalculating eligible totals', status.stdout)
+                self.assertFalse((state / 'scope.json').exists())
+
+                watch = subprocess.Popen(
+                    [sys.executable, str(BIN / 'progress.py'), '--watch',
+                     '--state-dir', str(state)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True)
+                try:
+                    ready, _, _ = select.select([watch.stdout], [], [], 10)
+                    self.assertTrue(ready, 'watch printed nothing while scope.lock was held')
+                    self.assertIn('Recalculating eligible totals', watch.stdout.readline())
+                finally:
+                    watch.kill()
+                    watch.wait()
+            finally:
+                holder.stdin.close()
+                holder.wait()
+
+            # With the lock free, the writer path publishes scope.json as before,
+            # and status then serves that snapshot without recalculating.
+            calculated = subprocess.run(
+                [sys.executable, str(BIN / 'scope.py'), '--state-dir', str(state)],
+                capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(calculated.returncode, 0, calculated.stderr)
+            self.assertEqual(json.loads((state / 'scope.json').read_text())['included_files'], 1)
+            with (state / 'scope.lock').open('w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                status = subprocess.run(
+                    [sys.executable, str(BIN / 'progress.py'), '--state-dir', str(state)],
+                    capture_output=True, text=True, timeout=10, check=False)
+            self.assertEqual(status.returncode, 0, status.stderr)
+            self.assertIn('Eligible paths', status.stdout)
 
 
 if __name__ == '__main__':
