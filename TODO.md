@@ -28,11 +28,10 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
-- [T3] **`erawan backup status` and `backup watch` hang while a run is active.** Found 2026‑12‑03 on the first KDE Connect job (`bb-au-s17-from-phone`): `status` printed nothing for 150&nbsp;s. Its `scope.py` child blocks in `fcntl.flock(scope.lock, LOCK_EX)` (bin/scope.py:37) while the runner holds that lock, rescanning a slow sshfs source between batches. Read‑only commands must not wait on the runner: give them a shared or non‑blocking path, such as reading the last published scope or status snapshot. Regression test: `status` returns within a few seconds while a runner holds `scope.lock`. T3: concurrency fix with a test, across scope, status and watch.
 - [T5] **Create Erawan’s logo, icon, mascot, and graphics** — five marks and three mascot sketches are drawn; waiting for Will to pick a mark, a mascot and one of the 13 backgrounds (12 patterns + None). T5: the pick is Will's. [plan](docs/plans/2026-11-13-erawan-identity.md)
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
-- [T2] **S3/R2 destinations can't choose a storage class.** Everything lands in R2 Standard ($0.015/GB‑mo); Infrequent Access ($0.01) suits backups, but retrieval fees and the 30‑day minimum interact with content verify and pruning. T2: mirrors `--chunk-size` end to end, plus plan warnings. [plan](docs/plans/2026-11-14-s3-storage-class.md)
+- [verify T2] **S3/R2 destinations can't choose a storage class.** Everything lands in R2 Standard ($0.015/GB‑mo); Infrequent Access ($0.01) suits backups, but retrieval fees and the 30‑day minimum interact with content verify and pruning. T2: mirrors `--chunk-size` end to end, plus plan warnings. [plan](docs/plans/2026-11-14-s3-storage-class.md) <!-- agent:a33f9c4f943b5e00d -->
 - [verify T3] **Android phones as Erawan endpoints, phase 1: `adb://` read‑only source over USB, plus the `erawan phone list` doctor.** Will answered all four plan questions on 2026‑12‑02 (no Flud in Erawan, MTP in phase 5, keep the coordinator separate, phone destination is lower priority). T3: multi‑file work against a settled plan. Built 2026‑12‑02 (`66130c6`, `8044311`, `48c6fa0`); verification steps 1, 6, 8 and 9 pass, steps 2 to 5 and 7 need the Pixel on USB. [plan](docs/plans/2026-12-02-android-phone-endpoints.md#verification-phase-1)
 - [T2] **`erawan phone list` marks phones the device coordinator manages as hands‑off.** Read the coordinator's device list through its CLI (read‑only) and show those phones as "managed by the coordinator", never connected to. Will, 2026‑12‑02: the tools stay separate. T2: one read‑only lookup, after phase 1. [plan](docs/plans/2026-12-02-android-phone-endpoints.md)
 - [T3] **Wireless phone copies for typical users: `kdeconnect://DEVICE/PATH` source (phase 1b).** Will, 2026‑12‑03: "i'd prefer not to use a cable, but i'd also want typical users to be able to do, too". Mount through the KDE Connect daemon over D‑Bus, remount on drop, hash after copy, and add a KDE Connect section to `erawan phone list` that names a host‑firewall rejection. T3: the design is in the plan; a new endpoint module, transport and doctor section. [plan](docs/plans/2026-12-02-android-phone-endpoints.md#wireless-for-typical-users-kde-connect)
@@ -52,6 +51,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
+- ✅ 2026‑12‑03 — [status-watch-hang] `status`/`watch` no longer wait on a held `scope.lock` (`scope.py --no-wait`); a second `scope.py` scan held it, not the runner. `790dda4`.
 - ✅ 2026‑11‑14 — [wizard-plan-preview] The wizard's `plan` preview now carries `--job`/`--state-dir`; `backup plan SOURCE DEST` accepts them. See [plan](docs/plans/2026-11-12-google-drive-destination.md).
 - [x] **Verify own-client Google Drive setup** — real-account client reuse passed on 2026-11-13; fresh tokens and all 8 fixture files verified. The separate 7-day Testing-expiry check remains unrun as documented. [plan](docs/plans/2026-11-12-google-drive-source.md#verification-own-client)
 
