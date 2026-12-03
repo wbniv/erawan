@@ -54,7 +54,7 @@ flowchart TB
 | **adb over Wi‑Fi** | Wireless debugging, paired | Wi‑Fi bound, 10–40 MB/s expected, not measured | yes | yes | Port changes on every toggle. Pairing flow needed. |
 | **MTP** (libmtp, `go-mtpfs`, kio‑mtp) | "File transfer" mode only | not measured | **no**: must hash after copy | no | The only route to phones without developer mode. **In scope for phase 5** (Will, 2026‑12‑02). One client at a time. |
 | **SSH on the phone** (Termux `sshd` + `rsync`) | Termux, keys | Wi‑Fi bound | yes (rsync) | yes | **Works today** through Erawan's existing `ssh://` rsync transport. Documentation only, no code. |
-| **sshfs or KDE Connect mount** | KDE Connect app | Wi‑Fi bound | no | partial | Works today as a "mounted local filesystem" source. Fragile on long jobs. **Becomes the wireless route for typical users:** see below. |
+| **sshfs or KDE Connect mount** | KDE Connect app | Wi‑Fi bound | no | partial | Works today as a "mounted local filesystem" source. Fragile on long jobs. **Measured 2026‑12‑03: about 3&nbsp;MB/s** (Pixel 8 Pro over Wi‑Fi, 4 parallel rclone transfers at about 0.7&nbsp;MB/s each), roughly a twelfth of adb over USB. **Becomes the wireless route for typical users:** see below. |
 
 ### Wireless for typical users: KDE Connect
 

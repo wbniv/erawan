@@ -28,6 +28,7 @@ Check conformance with `task todo:lint`.
 
 ## Open
 
+- [T3] **`erawan backup status` and `backup watch` hang while a run is active.** Found 2026‑12‑03 on the first KDE Connect job (`bb-au-s17-from-phone`): `status` printed nothing for 150&nbsp;s. Its `scope.py` child blocks in `fcntl.flock(scope.lock, LOCK_EX)` (bin/scope.py:37) while the runner holds that lock, rescanning a slow sshfs source between batches. Read‑only commands must not wait on the runner: give them a shared or non‑blocking path, such as reading the last published scope or status snapshot. Regression test: `status` returns within a few seconds while a runner holds `scope.lock`. T3: concurrency fix with a test, across scope, status and watch.
 - [T5] **Create Erawan’s logo, icon, mascot, and graphics** — five marks and three mascot sketches are drawn; waiting for Will to pick a mark, a mascot and one of the 13 backgrounds (12 patterns + None). T5: the pick is Will's. [plan](docs/plans/2026-11-13-erawan-identity.md)
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
