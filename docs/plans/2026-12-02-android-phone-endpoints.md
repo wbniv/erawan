@@ -256,34 +256,73 @@ None. No cloud resources. Everything runs on the local machine and the phone.
 2. With the Pixel plugged in and USB debugging **off**, `erawan phone list` reports `mtp-only` and names the USB debugging switch.
 
     ```text
-    NOT RUN: the Pixel was not on USB on 2026-12-02 (lsusb shows no 18d1 device). Needs Will to plug it in with USB debugging off.
+    $ lsusb -d 18d1:; ERAWAN_ADB=/opt/wf-device-coordinator/bin/adb erawan phone list; echo "exit=$?"
+    Bus 003 Device 015: ID 18d1:4ee1 Google Inc. Nexus/Pixel Device (MTP)
+    📱 Android phones
+      ▲ mtp-only     Pixel 8 Pro  3A131FDJG005WF · USB 3-1 · 18d1:4ee1
+                     The phone offers file transfer (MTP) only, no adb interface.
+      Fix, on the phone:
+        Settings → System → Developer options → USB debugging ON
+        (Wireless debugging is a different switch and does not count.)
+        Then tap Allow when "Allow USB debugging?" appears.
+      Waiting for it?  erawan phone list --wait   (returns when ready)
+    exit=0
     ```
 
-    **PENDING** (needs the phone).
+    **PASS** (2026‑12‑03, USB debugging was off). Note: after turning the switch on, Android first shows a confirmation "Allow USB debugging? (Cancel) (OK)"; the phone stays `mtp-only` until OK is tapped.
 
 3. With USB debugging on and not yet allowed, it reports `unauthorized`. After Allow it reports `ready`.
 
     ```text
-    NOT RUN: needs the Pixel on USB with USB debugging on, before and after tapping Allow.
+    $ lsusb -d 18d1:; ERAWAN_ADB=/opt/wf-device-coordinator/bin/adb erawan phone list   # after revoking authorisations, debugging on
+    Bus 003 Device 022: ID 18d1:4ee2 Google Inc. Nexus/Pixel Device (MTP + debug)
+    📱 Android phones
+      ✗ unauthorized Pixel 8 Pro  3A131FDJG005WF · USB 3-1
+                     USB debugging is on, but this computer is not allowed yet.
+      Fix, on the phone:
+        Unlock it and tap Allow on "Allow USB debugging?".
+        No prompt? Unplug and replug the cable, or toggle USB debugging off/on.
+    exit=0
+    (dialog fingerprint matched this machine: A9:A2:28:B3:8A:B7:4D:4A:39:99:AD:81:EB:EE:9B:F3; Allow tapped)
+    $ ERAWAN_ADB=/opt/wf-device-coordinator/bin/adb erawan phone list
+    Bus 003 Device 022: ID 18d1:4ee2 Google Inc. Nexus/Pixel Device (MTP + debug)
+    📱 Android phones
+      ● ready        Pixel 8 Pro  3A131FDJG005WF · USB 3-1
+                     Android 17 · 23.1 GB free of 118 GB (80 % full)
+      Use it:
+        erawan backup plan adb://3A131FDJG005WF/storage/emulated/0/DCIM DEST
+    exit=0
     ```
 
-    **PENDING** (needs the phone).
+    **PASS** (2026‑12‑03).
 
 4. `erawan backup plan adb://usb/storage/emulated/0/Download/torrents ~/tmp/phone-test` lists the same files as `adb -d shell ls /storage/emulated/0/Download/torrents`.
 
     ```text
-    NOT RUN: needs the Pixel ready on USB.
+    $ adb -d shell "find /storage/emulated/0/Download/torrents -type f | wc -l"
+    182
+    $ erawan backup plan adb://usb/storage/emulated/0/Download/torrents ~/tmp/phone-test   # head
+    PHONE	📱 Pixel 8 Pro 3A131FDJG005WF · adb over USB · ready · Android 17
+    COPY	182 files in 15 batches · 100 small files by adb exec-out tar, 82 by adb pull -a
+    COPY_OR_SKIP	182 files	12,223,835,644 source bytes
+    MISSING_SOURCE	0 files	0 source bytes
     ```
 
-    **PENDING** (needs the phone).
+    **PASS on file count only** (2026‑12‑03): 182 = 182. Individual paths were not diffed.
 
 5. `erawan backup run` of a 3‑file fixture folder on the phone copies all three, and the SHA‑256 on the phone equals the SHA‑256 of each copy.
 
     ```text
-    NOT RUN: needs the Pixel ready on USB. The same flow passes against tests/fixtures/fake_adb.py in tests/test_adb_endpoint.py (PhoneJobTests).
+    $ erawan backup run adb://usb/storage/emulated/0/Download/erawan-fixture /run/media/will/worktrees/erawan-phone-fixture-dest --state-dir <scratch>
+    ✓ Verified 3 files from 📱 adb://usb/storage/emulated/0/Download/erawan-fixture (SHA-256 on the phone equals each copy). The phone was not modified.
+    run-exit=0
+    copies:                                                                     phone (adb shell sha256sum):
+    b6a98d9ce9a2d9149288fa3df42d377c3e42737afdcdaf714e33c0a100b51060  ./a.txt   (same)
+    dea55137c992c3cb56cbbc37780a22799e24be75ef3fc02f9535f90b729b32fc  ./b.bin   (same)
+    ae9a6306a205417afddd14316cc1d0d5e04a98f1be10865dce643925ee070ce2  ./sub/c.txt (same)
     ```
 
-    **PENDING** (needs the phone). This step also measures `adb exec-out tar` against `adb pull -a` for the technical spec.
+    **PASS** (2026‑12‑03) with a 3‑file fixture (6 B, 300 000 B, 6 B) pushed to `Download/erawan-fixture` and removed afterwards. **Not done:** the `adb exec-out tar` against `adb pull -a` measurement for the technical spec.
 
 6. `adb://sdcard/../etc` and other unsafe paths are refused with the same messages as `docker://`.
 
@@ -306,10 +345,13 @@ None. No cloud resources. Everything runs on the local machine and the phone.
 7. The phone's file count and bytes are unchanged after the job (no source deletion in phase 1).
 
     ```text
-    NOT RUN: needs the Pixel ready on USB. The fake-phone test checks size, mtime and SHA-256 of every phone file before and after the job.
+    $ diff before.txt after.txt     # path, size, mtime and sha256sum of every fixture file on the phone
+    (no output: identical, 6 lines)
+    $ adb -d shell "find /storage/emulated/0/Download/torrents -type f | wc -l"
+    182
     ```
 
-    **PENDING** (needs the phone).
+    **PASS** (2026‑12‑03) for the fixture; the torrents folder still holds 182 files.
 
 8. Unit tests for `adb_endpoint.split/normalize/join/parent` pass in the existing test suite.
 
