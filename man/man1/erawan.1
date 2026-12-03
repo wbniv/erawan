@@ -40,6 +40,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --chunk-size " SIZE|off" ]
 .RI [ --upload-concurrency " N|off" ]
 .RI [ --storage-class " CLASS|off" ]
+.RI [ --allow-managed " SERIAL|off" ]
 .RI [ --accept-memory ]
 .br
 .B erawan backup run
@@ -70,6 +71,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --chunk-size " SIZE" ]
 .RI [ --upload-concurrency " N" ]
 .RI [ --storage-class " CLASS" ]
+.RI [ --allow-managed " SERIAL|off" ]
 .RI [ --accept-memory ]
 .RI [ --limit " N" ]
 .br
@@ -619,7 +621,8 @@ device list is read, read-only, through its CLI (ERAWAN_COORDINATOR_CLI) and
 phones are matched by serial; if the CLI is absent, fails or does not answer
 within 15 seconds, no phone is marked and a failure is noted on standard error.
 An adb:// location that names a managed phone is refused, naming the
-coordinator. --wait, when no
+coordinator, unless the job carries --allow-managed for that exact serial; phone
+list ignores the override and keeps showing the phone as managed. --wait, when no
 phone is ready, blocks on adb wait-for-usb-device and then lists; --timeout
 SECONDS gives up and exits 1. --json prints
 {"phones": [...], "adb": PATH, "server": "user", "coordinator": CLI or null}.
@@ -866,6 +869,27 @@ above a quarter of MemAvailable the run refuses unless --accept-memory. If
 MemAvailable cannot be read, nothing is refused.
 .B off
 removes it; unset, rclone's 4 applies.
+.TP
+.BI --allow-managed " SERIAL"
+adb:// sources only: let this job use the phone with exactly this serial
+although the device coordinator manages it (phone list shows it as managed, and
+a job without this flag refuses it). One serial per flag; repeat the flag for
+more phones. The serial must match exactly: no wildcard, and neither usb nor all
+is accepted, nor a value with whitespace, a control character or a slash. It is
+saved in options.json with the job, so a later run, resume or
+.B backup plan
+without the flag keeps it, and serials given later are added to the saved ones.
+.B off
+removes the saved serials at once, even when the run is then refused. An
+adb://usb source also counts an allowed managed phone as ready. A serial that is
+not the job's phone, or that the coordinator does not list, is accepted without
+comment and
+.B backup plan
+prints it as unused.
+.B backup plan
+prints one ALLOW_MANAGED line naming the serial, saying the coordinator manages
+it and that the job overrides that. The job log records the same. Other sources
+refuse the option.
 .TP
 .BI --storage-class " CLASS"
 S3-type destinations only: STANDARD or STANDARD_IA (Infrequent Access), saved

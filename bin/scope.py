@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import struct
 import sys
-from remote_source import RemoteSource, source_from_location
+from remote_source import RemoteSource, saved_allow_managed, source_from_location
 
 
 SCRIPT = Path(__file__).resolve().with_name('backup.py')
@@ -45,7 +45,7 @@ def main():
             # its atomic publish of scope.json is picked up on their next refresh.
             return
         status = json.loads((state / 'status.json').read_text())
-        source = source_from_location(status['source'])
+        source = source_from_location(status['source'], allow_managed=saved_allow_managed(state))
         if isinstance(source, RemoteSource):
             source.load_inventory(state)
         excludes = Path(status['exclusion_file'])

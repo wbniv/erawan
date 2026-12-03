@@ -13,14 +13,14 @@ from size_projection import bar, direct_children, group_rows
 from browser import treemap_rectangles
 from size_tree import Node
 from size_gradient import GradientCanvas, DIRECT_FILES, folder_color
-from remote_source import RemoteSource, source_from_location
+from remote_source import RemoteSource, saved_allow_managed, source_from_location
 
 
 def append_exact_exclusions(state, names):
     """Append exact rules without rewriting the user's existing file."""
     status = json.loads((state / 'status.json').read_text())
     target = Path(status['exclusion_file'])
-    source = source_from_location(status['source'])
+    source = source_from_location(status['source'], allow_managed=saved_allow_managed(state))
     if isinstance(source, RemoteSource):
         source.load_inventory(state)
     catalog = {os.fsdecode(item) for item in (state / 'all.nul').read_bytes().split(b'\0')
@@ -108,7 +108,8 @@ def exclusion_screen(screen, state, checked):
                             if details else None)
         except OSError:
             file_version = None
-        source = (source_from_location(status['source']) if status.get('source') else None)
+        source = (source_from_location(status['source'], allow_managed=saved_allow_managed(state))
+                  if status.get('source') else None)
         try:
             if source and status.get('require_mount'):
                 BACKUP.check_source_mount(source, Path(status.get('source_mount') or status['source']),

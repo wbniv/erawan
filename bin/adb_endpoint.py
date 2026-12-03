@@ -9,7 +9,9 @@ another adb server (such as a device coordinator's) holds over Wi-Fi.
 
 A phone the device coordinator manages is hands-off: its device list is read
 through the coordinator's own CLI (read-only), a phone is matched by serial, and
-Erawan opens no adb connection to it.
+Erawan opens no adb connection to it. A job may name one such serial with
+``--allow-managed SERIAL`` (saved in options.json); ``resolve`` then lets that
+exact serial through, while ``phone list`` keeps showing it as managed.
 
 The phone is a read-only source: nothing here writes to or deletes from it.
 """
@@ -334,17 +336,46 @@ def phone_details(serial: str) -> dict:
 def managed_message(serial: str, record: dict) -> str:
     return (f'Phone {serial} is managed by the device coordinator '
             f'({coordinator_label(record)}); the tools stay separate, so Erawan never '
-            'connects to it. Use another phone.')
+            'connects to it. Use another phone, or for a backup job name this one with '
+            f'--allow-managed {serial}.')
 
 
-def resolve(location, *, expected: str | None = None) -> str:
+def parse_allow_managed(values) -> tuple[list[str], bool]:
+    """The serials of ``--allow-managed`` flags, and whether ``off`` was given.
+
+    One exact serial per flag. ``off`` removes the saved list and stands alone.
+    No wildcard, no ``usb`` alias, no ``all``: a job names the phone it overrides.
+    """
+    serials, off = [], False
+    for value in values or ():
+        text = str(value)
+        if text.strip().lower() == 'off':
+            off = True
+        elif (not text or any(char.isspace() or ord(char) < 32 or ord(char) == 127
+                              for char in text)
+              or '/' in text or any(char in text for char in '*?[]')
+              or text.lower() in (USB, 'all')):
+            raise ValueError(f'--allow-managed {text!r} is not an adb serial; give one exact '
+                             'serial from erawan phone list (no wildcard, no usb, no all)')
+        elif text not in serials:
+            serials.append(text)
+    if off and serials:
+        raise ValueError('--allow-managed off removes the saved serials and cannot be '
+                         'combined with a serial')
+    return serials, off
+
+
+def resolve(location, *, expected: str | None = None, allow_managed=()) -> str:
     """The serial behind a location; it must be ready on USB.
 
     ``expected`` is the serial a job is bound to. When ``adb://usb`` now
     resolves to another phone, PhoneEndpointChanged stops the job.
+    ``allow_managed`` lists coordinator-managed serials this job may use anyway
+    (exact match only).
     """
     serial, _ = split(location)
-    managed = coordinator_lookup()['devices']
+    managed = {key: record for key, record in coordinator_lookup()['devices'].items()
+               if key not in allow_managed}
     if serial in managed:
         raise PhoneManaged(managed_message(serial, managed[serial]))
     listed = devices()

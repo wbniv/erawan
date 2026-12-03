@@ -354,10 +354,13 @@ class AdbSource(RemoteSource):
     every batch, so ``adb://usb`` cannot silently switch to another phone.
     """
 
-    def __init__(self, location: str, serial: str | None = None):
+    def __init__(self, location: str, serial: str | None = None, allow_managed=()):
         self.location = adb_endpoint.normalize(location)
         self.requested, self.path = adb_endpoint.split(self.location)
-        self.serial = serial or adb_endpoint.resolve(self.location)
+        # Coordinator-managed serials this job may use; exact serials from --allow-managed.
+        self.allow_managed = tuple(allow_managed)
+        self.serial = serial or adb_endpoint.resolve(self.location,
+                                                     allow_managed=self.allow_managed)
         self.inventory = {}
         self.inventory_loaded = False
         self.omitted = {}
@@ -373,7 +376,8 @@ class AdbSource(RemoteSource):
 
     def check(self):
         """Stop when the phone is gone or another phone answers for the location."""
-        adb_endpoint.resolve(self.location, expected=self.serial)
+        adb_endpoint.resolve(self.location, expected=self.serial,
+                             allow_managed=self.allow_managed)
 
     def is_dir(self):
         return adb_endpoint.is_dir(self.serial, self.path)
@@ -386,9 +390,18 @@ class AdbSource(RemoteSource):
             self.admit(relative, record['size'], record['modified'], inventory)
 
 
-def source_from_location(location, drive_docs=None):
+def saved_allow_managed(state) -> tuple[str, ...]:
+    """The serials a job's options.json lets through although the coordinator lists them."""
+    try:
+        saved = json.loads((Path(state) / 'options.json').read_text()).get('allow_managed')
+    except (OSError, ValueError, AttributeError):
+        return ()
+    return tuple(item for item in saved if isinstance(item, str)) if isinstance(saved, list) else ()
+
+
+def source_from_location(location, drive_docs=None, allow_managed=()):
     if adb_endpoint.is_adb(location):
-        return AdbSource(str(location))
+        return AdbSource(str(location), allow_managed=allow_managed)
     if is_docker(location):
         return DockerSource(str(location))
     if is_remote(location):

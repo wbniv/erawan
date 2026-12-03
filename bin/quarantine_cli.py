@@ -21,7 +21,7 @@ import time
 import backup
 import quarantine
 from locations import is_remote, split_remote
-from remote_source import RemoteSource, source_from_location
+from remote_source import RemoteSource, saved_allow_managed, source_from_location
 
 
 class Refused(Exception):
@@ -118,7 +118,7 @@ def holder_for(state, binding, options, clock=time.time):
 
 def destination_guard_for(state, binding):
     """Check once that the bound endpoints are the job's, as the runner does."""
-    source = source_from_location(binding['source'])
+    source = source_from_location(binding['source'], allow_managed=saved_allow_managed(state))
     mount = Path(binding['destination_mount']) if binding.get('destination_mount') else None
 
     def guard():

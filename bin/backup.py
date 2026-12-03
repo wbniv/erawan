@@ -25,6 +25,7 @@ import sys
 import time
 from urllib.parse import unquote
 
+import adb_endpoint
 import attribute_state
 import endpoint_defaults
 import drive_dest
@@ -33,7 +34,7 @@ from docker_endpoint import DockerEndpointChanged
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
 from remote_source import AdbSource, DockerSource, GoogleDriveSource, RemoteSource
-from remote_source import source_from_location
+from remote_source import saved_allow_managed, source_from_location
 from catalog_revision import (active_revision, atomic_json, catalog_names,
                               clean_committed_proposal, recover_adoption,
                               snapshot_metadata)
@@ -195,6 +196,26 @@ def selection_reason(relative, rules, source, filters=None):
     return None
 
 
+def phone_job_state(location, dest, state_dir, job):
+    """The state directory of the job this run will use, found before the phone is
+    opened (the saved --allow-managed list decides whether the phone may be); None
+    when it is a new job or several jobs match."""
+    if state_dir is not None or job is not None:
+        return resolve_state_dir(state_dir, job)
+    target = str(Path(dest).resolve()) if Path(dest).is_absolute() else dest
+    matches = matching_job_names(adb_endpoint.normalize(location), target)
+    return named_state_root() / matches[0] if len(matches) == 1 else None
+
+
+def drop_saved_allowance(state):
+    """``--allow-managed off``: remove the saved serials now, so a refused run still clears them."""
+    path = state / 'options.json'
+    if path.exists():
+        saved = json.loads(path.read_text())
+        if saved.pop('allow_managed', None) is not None:
+            atomic_json(path, saved)
+
+
 def job_options(state, requested, dest, remove=()):
     """Persist selection and resource settings while allowing prune caps to rise."""
     path = state / 'options.json'
@@ -314,8 +335,8 @@ def named_state_root():
     return Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'erawan'
 
 
-def automatic_job_name(source, dest):
-    """Reuse a matching job, or derive a stable, readable name from both paths."""
+def matching_job_names(source_text, dest):
+    """Names of the named jobs bound to exactly this source and destination."""
     root = named_state_root()
     matches = []
     if root.is_dir():
@@ -327,8 +348,14 @@ def automatic_job_name(source, dest):
                 saved = json.loads(binding.read_text())
             except (OSError, ValueError):
                 continue
-            if saved.get('source') == str(source) and saved.get('destination') == dest:
+            if saved.get('source') == source_text and saved.get('destination') == dest:
                 matches.append(state.name)
+    return matches
+
+
+def automatic_job_name(source, dest):
+    """Reuse a matching job, or derive a stable, readable name from both paths."""
+    matches = matching_job_names(str(source), dest)
     if len(matches) > 1:
         raise ValueError('Several jobs use this source and destination; pass --job NAME')
     if matches:
@@ -606,7 +633,7 @@ def journal_rclone_events(state, phase, start_offset, quarantine_run=None):
     by phase: one quarantine event, never a copy or a destination delete.
     """
     metadata = json.loads((state / 'status.json').read_text())
-    source = source_from_location(metadata['source'])
+    source = source_from_location(metadata['source'], allow_managed=saved_allow_managed(state))
     if isinstance(source, RemoteSource):
         source.load_inventory(state)
     destination = metadata['destination']
@@ -1678,6 +1705,12 @@ def main():
                              'Default: the remote\'s or the bucket\'s. Infrequent Access bills '
                              'retrieval per GB, so --verify-mode content costs money every run, '
                              'and objects replaced or pruned within 30 days are billed for 30')
+    parser.add_argument('--allow-managed', action='append', metavar='SERIAL',
+                        help='adb:// sources only: let this job use the phone with exactly this '
+                             'serial although the device coordinator manages it (erawan phone '
+                             'list still shows it as managed); repeat the flag for more phones, '
+                             'saved with the job; off removes the saved list. Never a wildcard, '
+                             'never usb or all')
     parser.add_argument('--accept-memory', action='store_true',
                         help='run although the multipart memory is above a quarter of '
                              'MemAvailable; this run only, not saved')
@@ -1754,7 +1787,18 @@ def main():
         if probe.returncode:
             parser.error(f'Invalid --bwlimit: {probe.stderr.strip()}')
     try:
-        source = source_from_location(args.source)
+        allow_flags, allow_off = adb_endpoint.parse_allow_managed(args.allow_managed)
+        if args.allow_managed and not adb_endpoint.is_adb(args.source):
+            raise ValueError('--allow-managed applies only to an Android phone (adb://) source')
+        allowed = tuple(allow_flags)
+        if adb_endpoint.is_adb(args.source):
+            held = phone_job_state(args.source, args.dest, args.state_dir, args.job)
+            if allow_off and held is not None:
+                drop_saved_allowance(held)
+            elif held is not None:
+                allowed = tuple(dict.fromkeys(saved_allow_managed(held) + allowed))
+        source = (source_from_location(args.source, allow_managed=allowed) if allowed else
+                  source_from_location(args.source))
     except (OSError, RuntimeError, ValueError) as exc:
         parser.error(str(exc))
     if isinstance(source, RemoteSource) and args.delete_source_after_verify:
@@ -1839,6 +1883,9 @@ def main():
                                  'only to S3-type '
                                  f'destinations (rclone type s3, including R2); {args.dest} '
                                  f'is {kind or "of unknown type"}')
+        if allow_flags:
+            parsed_options['allow_managed'] = sorted(
+                {*(saved.get('allow_managed') or ()), *allow_flags})
         if args.chunk_size and not chunk_removed:
             parsed_options['chunk_size'] = multipart.parse_chunk(args.chunk_size, parse_size)
         if args.upload_concurrency and not concurrency_removed:
@@ -1846,7 +1893,8 @@ def main():
                 args.upload_concurrency)
         if args.storage_class and not class_removed:
             parsed_options['storage_class'] = storage_class.parse(args.storage_class)
-        removed_keys = ((('chunk_size',) if chunk_removed else ()) +
+        removed_keys = ((('allow_managed',) if allow_off else ()) +
+                        (('chunk_size',) if chunk_removed else ()) +
                         (('storage_class',) if class_removed else ()) +
                         (('upload_concurrency',) if concurrency_removed else ()) +
                         (('window', 'window_end') if window_removed else ()) +
