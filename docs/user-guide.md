@@ -373,6 +373,48 @@ erawan backup run phone:/storage/emulated/0/DCIM /run/media/you/card/phone-dcim 
 
 The runner saves an inventory of the phone folder, binds the job to the remote's endpoint and never deletes from the phone (remote-source deletion is disabled). Full-content verification reads every file back over Wi‑Fi. Use the real `/storage/emulated/0` path rather than `/sdcard`. Android may stop Termux in the background, so keep the phone awake and charging during a long job, or run `termux-wake-lock` first.
 
+#### Phone over Wi‑Fi (KDE Connect)
+
+[KDE Connect](https://kdeconnect.kde.org/) reads a phone over Wi‑Fi with **no cable, no developer options and no Termux**. It's a free app on the phone, and it's built into KDE Plasma on the computer (GNOME users can install GSConnect). Its "Filesystem expose" feature mounts the phone's storage as a folder on the computer, and Erawan backs that folder up like any local source.
+
+**One‑time setup on the phone.**
+
+1. Install **KDE Connect** from the Play Store or F‑Droid, open it and pair it with the computer. Accept the pairing request on both sides.
+2. Let KDE Connect read your files. Android calls this **All files access**. Until it's on, the computer reports *"Permissions missing: filesystem access"*, and the phone shows a permission popup every time something tries to browse it. The easiest way in is from KDE Connect itself:
+    1. In the KDE Connect app, tap your **computer's name** to open its page.
+    2. Under **"Some Plugins need permissions to work (tap for more info)"**, tap **Filesystem access**.
+    3. In the box that pops up, tap the button that opens settings.
+    4. Android's own screen opens with **KDE Connect** at the top. Turn on **Allow access to manage all files**.
+
+    [![KDE Connect's page for the computer: "Some Plugins need permissions to work", with Filesystem access highlighted](images/kde-connect/01-plugins-need-permissions.png)](images/kde-connect/01-plugins-need-permissions.png)
+
+    The same switch is also in the phone's **Settings** app (the grey gear, *not* KDE Connect's own Settings screen): **Apps → Special app access → All files access → KDE Connect**. You can also type **all files** into the search bar at the top of Settings.
+
+**On the computer.** Mount the phone, either from the KDE Connect tray applet (**Browse this device**), from Dolphin, or from a shell:
+
+```sh
+kdeconnect-cli -l                       # find the phone's id
+ID=3c0ced8d48eb48be817773b3034137a7     # yours will differ
+qdbus6 org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp.mountAndWait
+qdbus6 org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp.mountPoint
+```
+
+The mount point is `/run/user/UID/ID`. Back a folder up from it to a dedicated destination on a mounted disk:
+
+```sh
+SRC="/run/user/$(id -u)/$ID/storage/emulated/0/Download"
+erawan backup plan "$SRC" /run/media/you/card/phone-downloads --job phone-downloads
+erawan backup run  "$SRC" /run/media/you/card/phone-downloads --job phone-downloads --require-mount --accept-fidelity-loss
+```
+
+**Why `--accept-fidelity-loss`:** the restore preflight can't read extended attributes through KDE Connect's mount (`Operation not supported`), so it pauses the first run. The phone's shared storage keeps no ownership, modes or extended attributes, so nothing is lost by going ahead.
+
+**Unfinished downloads:** apps leave partial files beside finished ones, and some are hidden. Flud, for example, writes `.HASH.fludparts`. Look for dot‑files in the plan output (`erawan backup plan … --limit 0`) and add them to the exclusion file.
+
+`--require-mount` stops the job if the phone drops off Wi‑Fi and the mount goes away, rather than seeing an empty folder. Rerun the same command after remounting and the job resumes. Keep the phone awake and charging during a long job. Erawan only reads from the mount: don't add `--delete-source-after-verify`.
+
+**A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"*. From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works.
+
 ### Rsync over SSH
 
 For a Linux peer, use `ssh://[user@]host[:port]/absolute/dedicated/directory` as the destination. This route takes a local source and uses rsync's block delta transfer; an rclone `sftp:` destination remains available if you prefer the existing rclone engine. Install `rsync`, `ssh`, `ssh-keyscan`, and `ssh-keygen` locally and `rsync` on the peer. SSH uses a key or agent and never prompts for a password.
