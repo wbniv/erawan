@@ -31,6 +31,7 @@ import adb_endpoint
 import windows
 import endpoint_defaults
 import multipart
+import storage_class
 import rsync_transport
 from quarantine import destination_kind
 
@@ -47,6 +48,12 @@ END_PROMPT = 'When it closes: soft lets running files finish, hard stops them at
 CAP_PROMPT = ('Daily cap per local day, e.g. 50GiB (blank = none; off removes a saved cap)')
 CHUNK_PROMPT = ('Multipart chunk size, 5MiB or more, e.g. 16MiB '
                 '(blank = rclone\'s 5 MiB; off removes a saved value)')
+STORAGE_CLASS_PROMPT = ('Storage class, STANDARD or STANDARD_IA '
+                        '(blank = the remote\'s or bucket\'s default; off removes a saved value)')
+STORAGE_CLASS_NOTE = ('  Infrequent Access (STANDARD_IA) suits backups: R2 charges $0.01 per GB-month '
+                      'against $0.015 for Standard, but $0.01 per GB to read data back, and '
+                      'bills each object for 30 days at least. Content verification reads '
+                      'everything back; the plan command prints the costs for this job.')
 CONCURRENCY_PROMPT = ('Parts of one file uploaded at once, e.g. 8 '
                       '(blank = rclone\'s 4; off removes a saved value)')
 
@@ -1021,7 +1028,7 @@ def choose_resume(values):
                             'max_prune_files', 'max_prune_bytes', 'transfers',
                             'checkers', 'bwlimit', 'quarantine_days',
                             'window', 'window_end', 'zone', 'daily_cap',
-                            'chunk_size', 'upload_concurrency')
+                            'chunk_size', 'upload_concurrency', 'storage_class')
                            if saved_options.get(key) is not None},
                   verify_mode=saved_status.get('verification_mode', 'auto'),
                   delete_source=bool(saved_status.get('delete_source_after_verify')))
@@ -1238,6 +1245,20 @@ def choose_multipart(values):
                 continue
             options[key] = answer
             break
+    say(STORAGE_CLASS_NOTE)
+    while True:
+        answer = ask(STORAGE_CLASS_PROMPT, str(options.get('storage_class', '')), required=False)
+        if not answer or answer.lower() == 'off':
+            options.pop('storage_class', None)
+            if answer.lower() == 'off' and values.get('mode') == 'resume':
+                options['storage_class'] = 'off'
+            break
+        try:
+            options['storage_class'] = storage_class.parse(answer)
+        except ValueError as exc:
+            say(f'  ✗ {exc}', 'bad')
+            continue
+        break
     memory_lines(values)
 
 
@@ -1512,7 +1533,7 @@ def commands(values):
         options.append(['--drive-docs', values['drive_docs']])
     for key in ('one_file_system', 'min_size', 'max_size', 'min_age', 'max_age',
                 'max_prune_files', 'max_prune_bytes', 'transfers', 'checkers', 'bwlimit',
-                'quarantine_days', 'chunk_size', 'upload_concurrency'):
+                'quarantine_days', 'chunk_size', 'upload_concurrency', 'storage_class'):
         value = values.get('options', {}).get(key)
         if value is True:
             options.append(['--' + key.replace('_', '-')])
@@ -1607,7 +1628,7 @@ def plan_command(values):
                 options += ['--' + key.replace('_', '-'), str(value)]
     options += [part for group in window_options(values) for part in group]
     options += [part for group in ssh_control_options(values) for part in group]
-    for key in ('chunk_size', 'upload_concurrency'):
+    for key in ('chunk_size', 'upload_concurrency', 'storage_class'):
         if values.get('options', {}).get(key):
             options += ['--' + key.replace('_', '-'), str(values['options'][key])]
     verify_mode = values.get('verify_mode', 'auto')
@@ -1638,6 +1659,9 @@ def review(values):
     say(f'  {"Verification":15} {effective}' + (' (auto)' if mode == 'auto' else ''))
     if is_s3(values):
         memory_lines(values)
+        chosen = values.get('options', {}).get('storage_class')
+        if chosen and chosen != 'off':
+            say(f'  {"Storage class":15} {chosen}')
     if values['provider'] == 'ssh':
         say(f'  {"Fidelity":15} rsync -aHAXsS with a peer restore probe')
         controls = values.get('options', {})

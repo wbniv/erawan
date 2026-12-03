@@ -791,6 +791,22 @@ erawan backup run --job photos --chunk-size 16MiB --upload-concurrency 8
 - `rclone help flags` lists `--s3-max-upload-parts` (default 10000), and the [rclone S3 page](https://rclone.org/s3/) says rclone raises the chunk size for a large file of known size to stay under that many parts. Erawan does not measure or change that.
 - A larger chunk means fewer requests, but a failed part sends more bytes again. Nothing here makes a stopped upload resume.
 
+### Storage class: Infrequent Access on S3 and R2
+
+```bash
+erawan backup plan --job archive --storage-class STANDARD_IA
+erawan backup run --job archive --storage-class STANDARD_IA
+```
+
+- `--storage-class` takes `STANDARD`, `STANDARD_IA` or `off`, and is saved with the job like `--chunk-size`, so a later run without the flag keeps it. `off` removes it. Unset, no flag is passed and objects take the remote's or the bucket's default, which for R2 is Standard. Any other destination refuses the option.
+- It reaches copies only, as `--s3-storage-class <class>`. Quarantine moves, listings and verification never get it.
+- R2 Infrequent Access is $0.01 per GB-month against $0.015 for Standard, with no free tier, a 30-day minimum storage duration and $0.01 per GB retrieved ([R2 pricing](https://developers.cloudflare.com/r2/pricing/), checked 2026-10-30). `plan` prints a `STORAGE_CLASS` line with the monthly cost of the selected bytes and a warning for each of these:
+    - `--verify-mode content` reads every selected byte back, once per verification, at the retrieval price; `hash` and `size` read nothing. With `--delete-source-after-verify` content is required, and the warning says so.
+    - Objects replaced or pruned within 30 days are billed for 30: shown when `--quarantine-days` is unset or under 30.
+    - A job under 10 GB on R2 costs more than in Standard, which has a free 10 GB-month.
+- Dollar figures are given for Cloudflare R2 only; another S3 provider gets the same warnings without prices.
+- Changing a saved class does not rewrite what is already uploaded: the destination holds both, and nothing reports which is which. `plan` and the run log say so. `run` logs `Storage class: …` and records it in `status.json`.
+
 ### Interrupted uploads: `backup partials`
 
 `erawan backup partials --job photos` lists what interrupted uploads left behind. It is read-only unless `--cleanup --apply` is given.

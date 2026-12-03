@@ -39,6 +39,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --daily-cap " SIZE|off" ]
 .RI [ --chunk-size " SIZE|off" ]
 .RI [ --upload-concurrency " N|off" ]
+.RI [ --storage-class " CLASS|off" ]
 .RI [ --accept-memory ]
 .br
 .B erawan backup run
@@ -68,6 +69,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --daily-cap " SIZE" ]
 .RI [ --chunk-size " SIZE" ]
 .RI [ --upload-concurrency " N" ]
+.RI [ --storage-class " CLASS" ]
 .RI [ --accept-memory ]
 .RI [ --limit " N" ]
 .br
@@ -858,6 +860,18 @@ above a quarter of MemAvailable the run refuses unless --accept-memory. If
 MemAvailable cannot be read, nothing is refused.
 .B off
 removes it; unset, rclone's 4 applies.
+.TP
+.BI --storage-class " CLASS"
+S3-type destinations only: STANDARD or STANDARD_IA (Infrequent Access), saved
+with the job and passed to copies as --s3-storage-class; quarantine moves,
+listings and verification never get it. Other destinations refuse it.
+.B off
+removes it; unset, the remote's or the bucket's default applies (R2 Standard).
+Infrequent Access bills retrieval per GB, so --verify-mode content costs money
+on every run, and an object replaced or pruned within 30 days is billed for 30.
+.B backup plan
+prints a STORAGE_CLASS line and a warning for each of those, for a job under
+10 GB on R2, and for a class changed since the job was saved.
 .TP
 .B --accept-memory
 Run although the multipart memory is above a quarter of MemAvailable. This run

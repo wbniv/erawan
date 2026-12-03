@@ -80,6 +80,8 @@ def show_help(group=None):
                   'file at a time; then the job waits for the next day.')
             print('backup run --chunk-size 16MiB --upload-concurrency 8 shapes S3 multipart '
                   'uploads; memory is transfers x chunk x concurrency.')
+            print('backup run --storage-class STANDARD_IA stores S3 or R2 objects in Infrequent '
+                  'Access; backup plan prices it and warns about retrieval and the 30-day minimum.')
             print('backup run --drive-docs export copies Google Docs, Sheets and Slides from '
                   'a Google Drive source as docx, xlsx and pptx; they are not verified.')
         print(f'Use erawan {group} COMMAND --help for options.')

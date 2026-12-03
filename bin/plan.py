@@ -18,6 +18,7 @@ import prices
 import quarantine
 import windows
 import multipart
+import storage_class
 import drive_dest
 import endpoint_defaults
 import rsync_transport
@@ -256,6 +257,25 @@ def multipart_text(options, *, accept=False):
     return [f'MULTIPART\t{line} ({shown})', *(f'  {note}' for note in notes)]
 
 
+def storage_class_text(options, destination, source, result, quarantine_days, saved_class):
+    """STORAGE_CLASS: the class, and what Infrequent Access costs this job.
+
+    A content verification reads every selected byte back, which Infrequent
+    Access bills per GB; the mode is resolved as the runner resolves it.
+    """
+    mode = endpoint_defaults.verification_mode(
+        result['verification_mode'] or 'auto', dest=destination,
+        source_remote=isinstance(source, RemoteSource), verify=result['verify'],
+        delete_source=result['delete_source'])
+    key = prices.backend_key('s3', remote_metadata(split_remote(destination)[0])
+                             if is_remote(destination) else {})
+    return storage_class.plan_lines(
+        options, key=key, copy_bytes=result['counts']['copy_or_skip'][1],
+        read_back_bytes=result['counts']['verify'][1] if mode == 'content' else 0,
+        quarantine_days=quarantine_days, delete_source=result['delete_source'],
+        previous=saved_class)
+
+
 def overshoot_text(options, largest):
     """How long a soft close may run past the window: largest file ÷ fixed rate."""
     if (options.get('window_end') or 'soft') == 'hard':
@@ -413,6 +433,9 @@ def main():
                         help='preview an S3 multipart chunk size; off for rclone\'s default')
     parser.add_argument('--upload-concurrency', metavar='N',
                         help='preview S3 parts uploaded at once; off for rclone\'s default')
+    parser.add_argument('--storage-class', metavar='CLASS',
+                        help='preview an S3 storage class, STANDARD or STANDARD_IA, with the '
+                             'Infrequent Access warnings; off for the remote\'s default')
     parser.add_argument('--accept-memory', action='store_true',
                         help='preview a run that accepts multipart memory above a quarter '
                              'of MemAvailable')
@@ -458,7 +481,7 @@ def main():
             window_options = {key: options[key] for key in
                               ('window', 'zone', 'window_end', 'bwlimit', 'daily_cap',
                                'transfers', 'chunk_size', 'upload_concurrency',
-                               'rsync_inplace', 'ssh_compress', 'drive_delete', 'checkers')
+                               'storage_class', 'rsync_inplace', 'ssh_compress', 'drive_delete', 'checkers')
                               if options.get(key) is not None}
         elif args.source is not None and args.dest is not None:
             source = source_from_location(args.source, drive_docs=args.drive_docs)
@@ -527,10 +550,19 @@ def main():
                     window_options[key] = parse(value)
                 except ValueError as exc:
                     parser.error(str(exc))
+        saved_class = window_options.get('storage_class')
+        if args.storage_class is not None:
+            window_options.pop('storage_class', None)
+            if args.storage_class.strip().lower() != 'off':
+                try:
+                    window_options['storage_class'] = storage_class.parse(args.storage_class)
+                except ValueError as exc:
+                    parser.error(str(exc))
         kind = quarantine.destination_kind(destination)
-        if any(window_options.get(key) for key in multipart.KEYS) and kind != 's3':
-            parser.error('--chunk-size and --upload-concurrency apply only to S3-type '
-                         f'destinations (rclone type s3, including R2); {destination} is '
+        if (any(window_options.get(key) for key in multipart.KEYS + storage_class.KEYS) and
+                kind != 's3'):
+            parser.error('--chunk-size, --upload-concurrency and --storage-class apply only to '
+                         f'S3-type destinations (rclone type s3, including R2); {destination} is '
                          f'{kind or "of unknown type"}')
         if delete_source and not verify:
             parser.error('source deletion requires verification')
@@ -643,6 +675,9 @@ def main():
         print(line, file=sys.stderr)
     if quarantine.destination_kind(destination) == 's3':
         for line in multipart_text(window_options, accept=args.accept_memory):
+            print(line, file=sys.stderr)
+        for line in storage_class_text(window_options, destination, source, result,
+                                       quarantine_days, saved_class):
             print(line, file=sys.stderr)
     if window_options.get('window'):
         print(f'OVERSHOOT\t{overshoot_text(window_options, result["largest_remaining"])}',

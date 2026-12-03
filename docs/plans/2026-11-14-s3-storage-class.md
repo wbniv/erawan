@@ -2,6 +2,8 @@
 
 **Status:** deficiency reported 2026‑11‑14; not designed past the outline below.
 
+**Built 2026‑12‑03** (steps 1, 2 and 4 verified by unit tests; step 3 outstanding). Decisions taken while building: `--storage-class {STANDARD,STANDARD_IA,off}`, case-insensitive, refused on non-S3 destinations; passed to copies only, like `--chunk-size`, so quarantine moves are not given it; `configure_r2` stays class-neutral and the class is per job; dollar figures for Cloudflare R2 only; the run logs the class and writes it to `status.json`; `plan` also warns when a saved class is changed. Code: `bin/storage_class.py`, tests: `tests/test_storage_class.py`.
+
 **Reported from:** a real backup. The 70 GiB `~/.llvm-internal-archives-20261103` was going to `r2:will-scandisk-500g-backup/computer-archive/2026-11-03-llvm-internal-archives` as cold backup data. Erawan could only store it in R2 Standard.
 
 ## The deficiency

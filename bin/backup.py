@@ -41,6 +41,7 @@ from fidelity import report as fidelity_report
 from quarantine import (Quarantine, classify, destination_kind, overlaps, parse_days,
                         quarantine_root)
 import multipart
+import storage_class
 import windows
 import rsync_transport
 import adb_transport
@@ -1671,6 +1672,12 @@ def main():
                         help='S3-type destinations only: parts of one file uploaded at once, '
                              'passed as --s3-upload-concurrency on copies; off removes it. '
                              'Default: rclone\'s 4. Memory is transfers x chunk x concurrency')
+    parser.add_argument('--storage-class', metavar='CLASS',
+                        help='S3-type destinations only: STANDARD or STANDARD_IA (Infrequent '
+                             'Access), passed as --s3-storage-class on copies; off removes it. '
+                             'Default: the remote\'s or the bucket\'s. Infrequent Access bills '
+                             'retrieval per GB, so --verify-mode content costs money every run, '
+                             'and objects replaced or pruned within 30 days are billed for 30')
     parser.add_argument('--accept-memory', action='store_true',
                         help='run although the multipart memory is above a quarter of '
                              'MemAvailable; this run only, not saved')
@@ -1822,11 +1829,14 @@ def main():
                 raise ValueError('--daily-cap must be at least 1 byte; off removes it')
         chunk_removed = (args.chunk_size or '').strip().lower() == 'off'
         concurrency_removed = (args.upload_concurrency or '').strip().lower() == 'off'
+        class_removed = (args.storage_class or '').strip().lower() == 'off'
         if ((args.chunk_size and not chunk_removed) or
-                (args.upload_concurrency and not concurrency_removed)):
+                (args.upload_concurrency and not concurrency_removed) or
+                (args.storage_class and not class_removed)):
             kind = destination_kind(args.dest)
             if kind != 's3':
-                raise ValueError('--chunk-size and --upload-concurrency apply only to S3-type '
+                raise ValueError('--chunk-size, --upload-concurrency and --storage-class apply '
+                                 'only to S3-type '
                                  f'destinations (rclone type s3, including R2); {args.dest} '
                                  f'is {kind or "of unknown type"}')
         if args.chunk_size and not chunk_removed:
@@ -1834,7 +1844,10 @@ def main():
         if args.upload_concurrency and not concurrency_removed:
             parsed_options['upload_concurrency'] = multipart.parse_concurrency(
                 args.upload_concurrency)
+        if args.storage_class and not class_removed:
+            parsed_options['storage_class'] = storage_class.parse(args.storage_class)
         removed_keys = ((('chunk_size',) if chunk_removed else ()) +
+                        (('storage_class',) if class_removed else ()) +
                         (('upload_concurrency',) if concurrency_removed else ()) +
                         (('window', 'window_end') if window_removed else ()) +
                         (('daily_cap',) if cap_removed else ()) +
@@ -1926,7 +1939,7 @@ def main():
 
         cap = options.get('daily_cap')
         ledger = CapLedger(state, options['zone']) if cap else None
-        copy_extra = multipart.flags(options)
+        copy_extra = multipart.flags(options) + storage_class.flags(options)
         drive_destination = drive_dest.is_drive(args.dest)
         if drive_destination:
             copy_extra += ['--drive-stop-on-upload-limit', '--drive-skip-shortcuts']
@@ -1935,6 +1948,13 @@ def main():
 
         for note in memory_notes:
             log(state, f'Multipart memory: {note}')
+        if options.get('storage_class'):
+            log(state, f'Storage class: {options["storage_class"]}' +
+                (f' (was {saved["storage_class"]}: objects already uploaded keep it)'
+                 if saved.get('storage_class') not in (None, options['storage_class']) else ''))
+            status(state, storage_class=options['storage_class'])
+        elif class_removed:
+            status(state, storage_class=None)
 
         def window_limit(phase, capped=True):
             """None without a window or cap; a RunLimit when open and under the cap;

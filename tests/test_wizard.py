@@ -143,8 +143,8 @@ class WizardTests(unittest.TestCase):
                     'photos-2026'] + (['', ''] if provider == 's3' else []) +
                    [str(source), 'photos', '', str(excludes)] +
                    (['n'] if wizard.infer_source_mount(source) else []) +
-                   ['', '', '', '', '', '', '', ''])
-        # advanced, window, cap, chunk, concurrency, verification, probe, review
+                   ['', '', '', '', '', '', '', '', ''])
+        # advanced, window, cap, chunk, concurrency, storage class, verification, probe, review
         output, diagnostic, calls = io.StringIO(), io.StringIO(), []
 
         def fake_run(argv, **_kwargs):
@@ -370,8 +370,8 @@ class WizardTests(unittest.TestCase):
             (state / 'status.json').write_text(
                 '{"verification_mode": "hash", "delete_source_after_verify": false}')
             (state / 'all.nul').write_bytes(b'one.txt\0')
-            answers = ['', '', '', '', '', '', '', '']
-            # limits, window, cap, chunk, concurrency, verification, probe, review
+            answers = ['', '', '', '', '', '', '', '', '']
+            # limits, window, cap, chunk, concurrency, storage class, verification, probe, review
             output, diagnostic = io.StringIO(), io.StringIO()
             settings = {'type': 's3', 'provider': 'Cloudflare'}
             fake = subprocess.CompletedProcess(['rclone'], 0, stdout=b'', stderr=b'')
@@ -476,7 +476,7 @@ class WizardTests(unittest.TestCase):
                   'require_mount': False, 'options': {'bwlimit': '8M'}}
         diagnostic = io.StringIO()
         answers = ['Mon-Fri 22:00-7:00', '', 'Mon-Fri 22:00-07:00; Sat-Sun 00:00-24:00',
-                   'Asia/Bangkok', 'later', 'hard', '', '', '']  # ..., cap, chunk, parts
+                   'Asia/Bangkok', 'later', 'hard', '', '', '', '']  # ..., cap, chunk, parts, class
         with patch.object(sys, 'stdin', io.StringIO('\n'.join(answers) + '\n')), \
              patch.dict(os.environ, {'NO_COLOR': '1', 'TZ': 'Asia/Bangkok'}), \
              redirect_stderr(diagnostic):
@@ -505,14 +505,14 @@ class WizardTests(unittest.TestCase):
     def test_blank_window_adds_nothing_and_resume_off_removes_it(self):
         values = {'job': 'photos', 'source': '/s', 'dest': 'r2:b/p', 'exclude': '/e',
                   'require_mount': False, 'options': {}}
-        with patch.object(sys, 'stdin', io.StringIO('\n\n\n\n')), redirect_stderr(io.StringIO()):
+        with patch.object(sys, 'stdin', io.StringIO('\n\n\n\n\n')), redirect_stderr(io.StringIO()):
             wizard.choose_schedule(values)
         self.assertNotIn('--window', wizard.commands(values))
         self.assertNotIn('--daily-cap', wizard.commands(values))
         self.assertNotIn('--zone', wizard.plan_command(values))
         values.update(mode='resume', options={'window': '01:00-07:00', 'zone': 'UTC',
                                               'window_end': 'soft'})
-        with patch.object(sys, 'stdin', io.StringIO('off\n\n\n\n')), redirect_stderr(io.StringIO()):
+        with patch.object(sys, 'stdin', io.StringIO('off\n\n\n\n\n')), redirect_stderr(io.StringIO()):
             wizard.choose_schedule(values)
         run = wizard.commands(values)
         self.assertIn('--window off', run)
@@ -523,7 +523,7 @@ class WizardTests(unittest.TestCase):
         values = {'job': 'photos', 'source': '/s', 'dest': 'r2:b/p', 'exclude': '/e',
                   'require_mount': False, 'options': {}}
         diagnostic = io.StringIO()
-        answers = ['', 'lots', '0', '50GiB', 'Asia/Bangkok', '', '']
+        answers = ['', 'lots', '0', '50GiB', 'Asia/Bangkok', '', '', '']
         with patch.object(sys, 'stdin', io.StringIO('\n'.join(answers) + '\n')), \
              patch.dict(os.environ, {'NO_COLOR': '1', 'TZ': 'UTC'}), \
              redirect_stderr(diagnostic):
@@ -542,7 +542,7 @@ class WizardTests(unittest.TestCase):
         plan = shlex.split(wizard.plan_command(values))
         self.assertEqual(plan[plan.index('--daily-cap') + 1], '50GiB')
         values.update(mode='resume')
-        with patch.object(sys, 'stdin', io.StringIO('\noff\n\n\n')), redirect_stderr(io.StringIO()):
+        with patch.object(sys, 'stdin', io.StringIO('\noff\n\n\n\n')), redirect_stderr(io.StringIO()):
             wizard.choose_schedule(values)
         self.assertEqual(wizard.window_options(values), [['--daily-cap', 'off']])
 
@@ -552,7 +552,8 @@ class WizardTests(unittest.TestCase):
         values = {'job': 'photos', 'source': '/s', 'dest': 'r2:b/p', 'exclude': '/e',
                   'provider': 'r2', 'require_mount': False, 'options': {}}
         diagnostic = io.StringIO()
-        answers = ['', '', '4MiB', '64MiB', '0', '4']  # window, cap, chunk x2, parts x2
+        answers = ['', '', '4MiB', '64MiB', '0', '4', 'glacier', 'standard_ia']
+        # window, cap, chunk x2, parts x2, storage class x2
         with patch.object(sys, 'stdin', io.StringIO('\n'.join(answers) + '\n')), \
              patch.object(wizard, 'memory_available', lambda: 12 * 2 ** 30), \
              patch.dict(os.environ, {'NO_COLOR': '1'}), redirect_stderr(diagnostic):
@@ -569,6 +570,10 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(run[run.index('--upload-concurrency') + 1], '4')
         self.assertNotIn('--accept-memory', run)  # a per-run override, never printed
         self.assertIn('--chunk-size 64MiB', wizard.plan_command(values))
+        self.assertIn('--storage-class glacier is not one of STANDARD, STANDARD_IA', text)
+        self.assertIn('Infrequent Access (STANDARD_IA) suits backups', text)
+        self.assertEqual(run[run.index('--storage-class') + 1], 'STANDARD_IA')
+        self.assertIn('--storage-class STANDARD_IA', wizard.plan_command(values))
         # A warning case, and the control is absent for a local destination.
         values['options'] = {'chunk_size': '16MiB', 'upload_concurrency': '8'}
         warn = io.StringIO()
@@ -583,13 +588,16 @@ class WizardTests(unittest.TestCase):
         with patch.object(sys, 'stdin', io.StringIO('\n\n')), redirect_stderr(quiet):
             wizard.choose_schedule(local)
         self.assertNotIn('Multipart', quiet.getvalue())
+        self.assertNotIn('Storage class', quiet.getvalue())
         values.update(mode='resume')
-        with patch.object(sys, 'stdin', io.StringIO('\n\noff\noff\n')), \
+        with patch.object(sys, 'stdin', io.StringIO('\n\noff\noff\noff\n')), \
              patch.object(wizard, 'memory_available', lambda: None), \
              redirect_stderr(io.StringIO()):
             wizard.choose_schedule(values)
         self.assertIn('--chunk-size off', wizard.commands(values))
         self.assertIn('--upload-concurrency off', wizard.commands(values))
+        self.assertIn('--storage-class off', wizard.commands(values))
+        self.assertIn('--storage-class off', wizard.plan_command(values))
 
 
 if __name__ == '__main__':
