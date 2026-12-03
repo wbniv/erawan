@@ -44,7 +44,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --accept-memory ]
 .br
 .B erawan backup run
-.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path|kdeconnect://DEVICE/path"
 .BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --exclude-file " FILE" ]
@@ -625,7 +625,18 @@ coordinator, unless the job carries --allow-managed for that exact serial; phone
 list ignores the override and keeps showing the phone as managed. --wait, when no
 phone is ready, blocks on adb wait-for-usb-device and then lists; --timeout
 SECONDS gives up and exits 1. --json prints
-{"phones": [...], "adb": PATH, "server": "user", "coordinator": CLI or null}.
+{"phones": [...], "adb": PATH, "server": "user", "coordinator": CLI or null,
+"kdeconnect": {...}}.
+.IP
+A second section lists the phones paired with KDE Connect, read from the user's
+own KDE Connect daemon over D-Bus (never mounted, paired or started): reachable
+(with its mount point, or the last mount error such as missing All files
+access), no-sftp (the phone does not offer file browsing: turn on Filesystem
+expose), unreachable (open KDE Connect on the phone, on the same Wi-Fi; this
+host's firewall must pass TCP and UDP 1714-1764), or firewall (a probe to the
+phone's last known address, taken from its KDE Connect mount, was rejected by
+this host's own packet filter). --wait applies to USB phones only. When adb is
+missing, the KDE Connect section is still listed and the exit status is 0.
 .TP
 .B drive configure
 Create a read-only rclone Google Drive remote (scope drive.readonly) for use as a
@@ -662,10 +673,11 @@ Create a private Cloudflare R2 bucket using a separately prompted management
 token. The token is not saved by Erawan.
 .SH RUN OPTIONS
 .TP
-.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path"
+.BI --source " DIR|REMOTE:PATH|docker://CONTAINER/path|adb://SERIAL/path|kdeconnect://DEVICE/path"
 Readable local directory, configured rclone remote, running
 docker://CONTAINER/absolute/path directory, or a folder on an Android phone
-over USB, adb://SERIAL/absolute/path or adb://usb/absolute/path, to copy.
+over USB, adb://SERIAL/absolute/path or adb://usb/absolute/path, or over Wi-Fi
+through KDE Connect, kdeconnect://DEVICE/absolute/path, to copy.
 Remote sources are inventoried without staging the tree locally; source
 deletion is unavailable for them.
 .PP
@@ -684,6 +696,21 @@ directory below a mounted filesystem. The phone is never written to or
 deleted from; source deletion, quarantine, run windows, the daily cap,
 bandwidth limits, prune budgets, --transfers, --checkers, --verify-mode size
 and --no-verify are refused.
+.PP
+A kdeconnect:// source names the phone by its KDE Connect name or id (quote a
+name with spaces). Erawan asks the user's own KDE Connect daemon over D-Bus
+(busctl --user --auto-start=no) to mount the phone, reads the folder through
+that sshfs mount, binds the job to the phone's id, checks the mount before
+every batch and asks for a remount when the phone dropped off Wi-Fi; a copy
+interrupted by a drop is retried once, and a phone still away stops the job
+(exit 4), keeping verified files. The phone cannot hash its own files over
+SFTP, so each file's bytes are hashed while they are read through the mount,
+and the copy is published only when its own SHA-256, read back from the
+destination, is equal; this proves the copy equals the bytes read through KDE
+Connect, not the file in the phone's storage. --verify-mode content reads each
+file through the mount a second time and requires the same SHA-256. Paths and
+refusals are as for adb://, plus --require-mount; --allow-managed does not
+apply. Expect about 3 MB/s over Wi-Fi.
 .TP
 .BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
 Dedicated directory on a configured rclone remote, or an absolute directory
@@ -1057,6 +1084,8 @@ erawan backup plan adb://usb/storage/emulated/0/DCIM \\
   /run/media/user/CARD/phone-dcim
 erawan backup run adb://usb/storage/emulated/0/DCIM \\
   /run/media/user/CARD/phone-dcim
+erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download' \\
+  /run/media/user/CARD/phone-downloads
 
 erawan backup watch
 
@@ -1099,7 +1128,7 @@ Final eligible and excluded NUL-delimited manifests.
 .TP
 .I STATE/phone-verified.json
 Phone jobs: size, modification time and SHA-256 of each copy verified against
-the phone.
+the phone (adb://) or against the bytes read through KDE Connect (kdeconnect://).
 .SH ENVIRONMENT
 .TP
 .B ERAWAN_ADB
@@ -1112,6 +1141,11 @@ The device coordinator's command line, which phone list and adb:// sources run
 as "CLI devices" (with WF_CC_JSON=true) to read its device list. Default
 /opt/wf-device-coordinator/bin/chromecast; an empty value switches the lookup
 off.
+.TP
+.B ERAWAN_BUSCTL
+The busctl client used to reach the KDE Connect daemon for kdeconnect:// sources
+and phone list, when busctl is not on PATH; an empty value switches KDE Connect
+off (phone list leaves its section out).
 .SH LIMITATIONS
 Each revision has a fixed catalog. Source files added later are omitted until
 an explicit rescan is reviewed and adopted. Change classification uses size and

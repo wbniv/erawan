@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""List Android phones on USB, the state of each, and the one step that makes it ready.
+"""List Android phones on USB and over KDE Connect, the state of each, and the one
+step that makes it ready.
 
-Reads the user's own adb server (``adb devices -l``) and the USB bus (sysfs).
-It never runs ``adb connect`` and never reaches a phone another adb server
-holds. A phone the device coordinator lists (read through the coordinator's CLI,
-matched by serial) shows as "managed by the coordinator" and is never connected
-to. ERAWAN_COORDINATOR_CLI names that CLI; empty switches the lookup off.
+USB: reads the user's own adb server (``adb devices -l``) and the USB bus
+(sysfs). It never runs ``adb connect`` and never reaches a phone another adb
+server holds. A phone the device coordinator lists (read through the
+coordinator's CLI, matched by serial) shows as "managed by the coordinator" and
+is never connected to. ERAWAN_COORDINATOR_CLI names that CLI; empty switches the
+lookup off.
+
+KDE Connect (Wi-Fi, no developer options): reads the paired phones from the
+user's own KDE Connect daemon over D-Bus. It never mounts, pairs or starts the
+daemon. For a paired phone that is not reachable, it probes the phone's last
+known address and says when this host's own firewall rejects the probe.
+ERAWAN_BUSCTL names the busctl client; empty switches this section off.
 """
 
 import argparse
@@ -13,6 +21,7 @@ import json
 import sys
 
 import adb_endpoint
+import kdeconnect_endpoint
 
 MARKS = {'ready': '●', 'unauthorized': '✗', 'no-permissions': '✗', 'offline': '✗',
          'mtp-only': '▲', 'busy': '○', 'wifi': '○', 'managed': '◇'}
@@ -93,6 +102,67 @@ def report(phones):
     return '\n'.join(lines)
 
 
+KDE_MARKS = {'reachable': '●', 'no-sftp': '▲', 'firewall': '✗', 'unreachable': '○'}
+PERMISSIONS = ['Fix, on the phone:',
+               '  Settings → Apps → Special app access → All files access → KDE Connect ON']
+
+
+def kdeconnect_lines(phone):
+    state = phone['state']
+    lines = [f"  {KDE_MARKS.get(state, '?')} {state:<12} {phone['name']}  {phone['id']}"]
+    if state == 'reachable':
+        lines.append(INDENT + (f"mounted at {phone['mount_point']}" if phone['mounted'] else
+                               'not mounted (a backup job mounts it)'))
+        error = phone.get('mount_error')
+        if error:
+            lines.append(INDENT + f'Last mount error: {error}')
+            if 'permission' in error.lower():
+                lines += ['  ' + step for step in PERMISSIONS]
+        lines += ['  Use it:',
+                  f"    erawan backup plan 'kdeconnect://{phone['name']}/storage/emulated/0/DCIM'"
+                  ' DEST']
+    elif state == 'no-sftp':
+        lines += [INDENT + 'Paired and reachable, but it does not offer file browsing.',
+                  '  Fix, on the phone:',
+                  '    In KDE Connect, open this computer\'s page → Plugin settings →',
+                  '    Filesystem expose ON, then allow All files access.']
+    elif state == 'firewall':
+        probe = phone['probe']
+        lines += [INDENT + "Blocked by this host's firewall: a probe to "
+                           f"{probe['address']} port {probe['port']}",
+                  INDENT + f"was rejected here ({probe['detail']}).",
+                  '  Fix, on this computer:',
+                  f"    Allow TCP and UDP {kdeconnect_endpoint.PORTS} to and from "
+                  f"{probe['address']} in its firewall."]
+    else:
+        lines += [INDENT + 'Paired, but not reachable now.',
+                  '  Fix, on the phone:',
+                  '    Open KDE Connect, on the same Wi-Fi as this computer.',
+                  '  Still unreachable? This host\'s firewall must let TCP and UDP '
+                  f'{kdeconnect_endpoint.PORTS} through, both ways.']
+        if phone.get('probe'):
+            lines.append(f"  (probe to {phone['probe']['address']}: {phone['probe']['detail']})")
+    return lines
+
+
+def kdeconnect_report(found):
+    lines = ['📶 KDE Connect phones (Wi-Fi, no developer options)']
+    if found['problem'] and not found['daemon']:
+        lines += [f"  {found['problem']}",
+                  '  To copy over Wi-Fi without a cable: install KDE Connect on this computer',
+                  '  (Debian and Ubuntu: apt install kdeconnect) and on the phone, and pair them.']
+        return '\n'.join(lines)
+    if not found['phones']:
+        lines += ['  No phone paired with KDE Connect.',
+                  '  Install KDE Connect on the phone (Play Store or F-Droid) and pair it with '
+                  'this computer.']
+    for item in found['phones']:
+        lines += kdeconnect_lines(item)
+    if found['problem']:
+        lines.append(f"  note: {found['problem']}")
+    return '\n'.join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='erawan phone list', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -106,10 +176,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.timeout is not None and not args.wait:
         parser.error('--timeout applies only with --wait')
+    wireless = kdeconnect_endpoint.phones()
     try:
-        adb = adb_endpoint.binary()
-        coordinator = adb_endpoint.coordinator_lookup()
-        phones = adb_endpoint.phones()
+        try:
+            adb = adb_endpoint.binary()
+        except RuntimeError:
+            if args.wait or not wireless['enabled'] or not wireless['daemon']:
+                raise
+            adb = None
+        coordinator = (adb_endpoint.coordinator_lookup() if adb else
+                       {'cli': None, 'devices': {}, 'problem': None})
+        phones = adb_endpoint.phones() if adb else []
         if args.wait and not any(phone['state'] == 'ready' for phone in phones):
             if not args.json:
                 print(report(phones), flush=True)
@@ -131,10 +208,16 @@ def main(argv=None):
               'its phones are not marked.', file=sys.stderr)
     if args.json:
         print(json.dumps({'phones': phones, 'adb': adb, 'server': 'user',
-                          'coordinator': coordinator['cli'] if not coordinator['problem'] else None},
+                          'coordinator': coordinator['cli'] if not coordinator['problem'] else None,
+                          **({'kdeconnect': wireless} if wireless['enabled'] else {})},
                          ensure_ascii=False))
     else:
-        print(report(phones))
+        print(report(phones) if adb else
+              '📱 Android phones on USB\n  adb is not installed: it is needed only for phones '
+              'on a USB cable.')
+        if wireless['enabled']:
+            print()
+            print(kdeconnect_report(wireless))
     return 0
 
 

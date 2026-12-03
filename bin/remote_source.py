@@ -17,6 +17,7 @@ from docker_endpoint import host_path as docker_host_path
 from docker_endpoint import identity as docker_identity, is_docker, split as split_docker
 from size_tree import json_array_items
 import adb_endpoint
+import kdeconnect_endpoint
 
 
 class RemoteFile:
@@ -346,13 +347,56 @@ class DockerSource(RemoteSource):
         return super().load_inventory(state)
 
 
-class AdbSource(RemoteSource):
+class PhoneSource(RemoteSource):
+    """A read-only folder on an Android phone, copied by ``adb_transport``.
+
+    Subclasses name their transport, the job-binding key that pins the phone
+    (``identity_key`` holding ``identity``), and ``fetch``, which copies one
+    batch into a staging folder and returns the source SHA-256 of each file.
+    """
+
+    transport = ''
+    identity_key = ''
+    verified_claim = ''
+    replug_text = 'Reconnect the original phone'
+    reconnect_text = 'Reconnect the phone (erawan phone list)'
+    bind_hint = ''
+
+    @property
+    def identity(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def requested_location(self) -> str:
+        raise NotImplementedError
+
+    def details(self) -> dict:
+        return {}
+
+    def status_fields(self, details) -> dict:
+        return {}
+
+    def verification(self, mode) -> str:
+        """The verification level a run records; always a SHA-256 of every file."""
+        return 'hash'
+
+    def fetch(self, batch, staging, mode):
+        raise NotImplementedError
+
+
+class AdbSource(PhoneSource):
     """A folder on an Android phone over USB, cataloged and hashed on the phone.
 
     Read-only: nothing writes to or deletes from the phone. The serial is
     resolved once, when the source is opened; ``check`` re-resolves it before
     every batch, so ``adb://usb`` cannot silently switch to another phone.
     """
+
+    transport = 'adb'
+    identity_key = 'source_phone_serial'
+    verified_claim = 'SHA-256 on the phone equals each copy'
+    replug_text = 'Replug the original phone'
+    bind_hint = 'adb://SERIAL/...'
 
     def __init__(self, location: str, serial: str | None = None, allow_managed=()):
         self.location = adb_endpoint.normalize(location)
@@ -389,6 +433,110 @@ class AdbSource(RemoteSource):
         for relative, record in sorted(adb_endpoint.catalog(self.serial, self.path).items()):
             self.admit(relative, record['size'], record['modified'], inventory)
 
+    @property
+    def identity(self):
+        return self.serial
+
+    @property
+    def requested_location(self):
+        return f'adb://{self.requested}'
+
+    def details(self):
+        return adb_endpoint.phone_details(self.serial)
+
+    def status_fields(self, details):
+        return {'phone_serial': self.serial, 'phone_model': details.get('model')}
+
+    def fetch(self, batch, staging, mode):
+        import adb_transport
+        return adb_transport.fetch(self, batch, staging)
+
+
+class KdeConnectSource(PhoneSource):
+    """A folder on an Android phone over Wi-Fi, read through KDE Connect's SFTP mount.
+
+    Read-only: files are only opened for reading. The phone's KDE Connect id is
+    resolved when the source is opened, without needing the phone in reach;
+    ``check`` re-resolves it and makes sure the mount is live before every
+    batch, asking the daemon for a remount when the phone dropped off Wi-Fi.
+    """
+
+    transport = 'kdeconnect'
+    identity_key = 'source_phone_id'
+    verified_claim = ('SHA-256 of each copy equals the SHA-256 of the bytes read through '
+                      'KDE Connect')
+    replug_text = 'Bring the original phone back on KDE Connect'
+    reconnect_text = 'Open KDE Connect on the phone, on the same Wi-Fi (erawan phone list),'
+    bind_hint = 'kdeconnect://ID/...'
+
+    def __init__(self, location: str, device_id: str | None = None):
+        self.location = kdeconnect_endpoint.normalize(location)
+        self.requested, self.path = kdeconnect_endpoint.split(self.location)
+        self.device_id = device_id or kdeconnect_endpoint.resolve(self.location)
+        self.mount_point = None
+        self.inventory = {}
+        self.inventory_loaded = False
+        self.omitted = {}
+
+    @property
+    def name(self):
+        return self.path.rstrip('/').rsplit('/', 1)[-1] or self.device_id
+
+    @property
+    def identity(self):
+        return self.device_id
+
+    @property
+    def requested_location(self):
+        return f'kdeconnect://{self.requested}'
+
+    @property
+    def rclone_path(self):
+        raise ValueError('A KDE Connect phone source is read through its mount, not rclone')
+
+    def root(self) -> Path:
+        """The selected folder inside a live mount, mounting it when needed."""
+        if not kdeconnect_endpoint.is_live(self.mount_point):
+            self.mount_point = kdeconnect_endpoint.mount(self.device_id)
+        return kdeconnect_endpoint.local_path(self.mount_point, self.path)
+
+    def remount(self) -> Path:
+        self.mount_point = None
+        return self.root()
+
+    def check(self):
+        """Stop when another phone answers for the name; remount a dropped mount."""
+        kdeconnect_endpoint.resolve(self.location, expected=self.device_id)
+        self.root()
+
+    def is_dir(self):
+        return self.root().is_dir()
+
+    def inventory_error(self, detail):
+        return f'Phone source inventory incomplete: {detail}'
+
+    def scan(self, inventory):
+        for relative, record in sorted(kdeconnect_endpoint.catalog(self.root()).items()):
+            self.admit(relative, record['size'], record['modified'], inventory)
+
+    def details(self):
+        try:
+            info = kdeconnect_endpoint.device_info(self.device_id)
+        except (RuntimeError, ValueError):
+            return {}
+        return {'model': info['name'], 'reachable': info['reachable']}
+
+    def status_fields(self, details):
+        return {'phone_id': self.device_id, 'phone_model': details.get('model'),
+                'phone_mount': self.mount_point}
+
+    def verification(self, mode):
+        return 'content' if mode == 'content' else 'hash'
+
+    def fetch(self, batch, staging, mode):
+        import kdeconnect_transport
+        return kdeconnect_transport.fetch(self, batch, staging, mode)
+
 
 def saved_allow_managed(state) -> tuple[str, ...]:
     """The serials a job's options.json lets through although the coordinator lists them."""
@@ -402,6 +550,8 @@ def saved_allow_managed(state) -> tuple[str, ...]:
 def source_from_location(location, drive_docs=None, allow_managed=()):
     if adb_endpoint.is_adb(location):
         return AdbSource(str(location), allow_managed=allow_managed)
+    if kdeconnect_endpoint.is_kdeconnect(location):
+        return KdeConnectSource(str(location))
     if is_docker(location):
         return DockerSource(str(location))
     if is_remote(location):

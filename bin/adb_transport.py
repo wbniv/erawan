@@ -1,13 +1,17 @@
-"""Copy an Android phone folder over USB to a local or mounted directory.
+"""Copy an Android phone folder to a local or mounted directory.
 
+The phone engine for every ``PhoneSource``: ``adb://`` over USB and
+``kdeconnect://`` over Wi-Fi (whose own copy step is in ``kdeconnect_transport``).
 The rclone runner is left intact. This engine shares the job binding, the
 exclusion syntax, the size and age filters, status, events and the catalog
-with it, and does three things of its own: it catalogs the folder on the
-phone in one ``find`` pass, hashes each batch on the phone with toybox
-``sha256sum``, and copies with ``adb exec-out tar`` (small files) or
-``adb pull -a`` (large files) into a private staging folder on the destination
-filesystem. A copy is moved into place only after its SHA-256 equals the
-phone's. Nothing is ever written to or deleted from the phone.
+with it. Each source's ``fetch`` copies one batch into a private staging folder
+on the destination filesystem and returns the source SHA-256 of each file; a
+copy is moved into place only after its own SHA-256 equals that. Nothing is
+ever written to or deleted from the phone.
+
+For ``adb://``, ``fetch`` (below) hashes each batch on the phone with toybox
+``sha256sum`` and copies with ``adb exec-out tar`` (small files) or
+``adb pull -a`` (large files); the catalog is one ``find`` pass on the phone.
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ def refuse_options(args, options):
         raise ValueError('An Android phone source is never deleted from; '
                          '--delete-source-after-verify is unavailable')
     if not args.verify or args.verify_mode == 'size':
-        raise ValueError('An Android phone source is always verified by SHA-256 on both ends; '
+        raise ValueError('An Android phone source is always verified by SHA-256 of every file; '
                          'leave --verify on and choose --verify-mode auto, hash or content')
     for key, flag in (('quarantine_days', '--quarantine-days'), ('daily_cap', '--daily-cap'),
                       ('window', '--window'), ('bwlimit', '--bwlimit'),
@@ -68,18 +72,18 @@ def destination(args, state, excludes, backup):
 def check_binding(state, source, dest, excludes):
     """Compare with a saved job binding without writing; the wizard calls this too."""
     binding = {'source': source.location, 'destination': str(dest),
-               'exclusion_file': str(excludes), 'transport': 'adb',
-               'source_phone_serial': source.serial}
+               'exclusion_file': str(excludes), 'transport': source.transport,
+               source.identity_key: source.identity}
     path = state / 'job.json'
     if path.exists():
         previous = json.loads(path.read_text())
-        saved = previous.get('source_phone_serial')
-        if saved is not None and saved != source.serial and \
+        saved = previous.get(source.identity_key)
+        if saved is not None and saved != source.identity and \
                 previous.get('source') == binding['source']:
             raise PhoneEndpointChanged(
-                f'the phone behind adb://{source.requested} changed.\n'
+                f'the phone behind {source.requested_location} changed.\n'
                 f'  started with  {saved}\n'
-                f'  now attached  {source.serial}')
+                f'  now attached  {source.identity}')
         if previous != binding:
             raise ValueError(f'{state} belongs to a different backup job; use a new --state-dir')
     elif (state / 'all.nul').exists() or (state / 'cursor.txt').exists():
@@ -133,22 +137,30 @@ def append_event(state, action, phase, relative, source, dest, byte_count, backu
         stream.write(json.dumps(event, ensure_ascii=True) + '\n')
 
 
-def copy_batch(source, batch, staging, dest, verified, state, backup):
-    """Hash on the phone, copy, hash the copy, and publish only equal files."""
+def fetch(source, batch, staging):
+    """adb: hash on the phone first, then copy the batch into ``staging``."""
     inventory = source.inventory
     total = sum(inventory[name]['size'] for name in batch)
     phone_hashes = adb_endpoint.sha256(source.serial, source.path, batch, total_bytes=total)
     small = [name for name in batch if inventory[name]['size'] < adb_endpoint.TAR_LIMIT]
     large = [name for name in batch if name not in small]
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir(parents=True)
     if small:
         adb_endpoint.pull_tar(source.serial, source.path, small, staging,
                               total_bytes=sum(inventory[name]['size'] for name in small))
     for name in large:
         adb_endpoint.pull(source.serial, source.path + '/' + name, staging / name,
                           size=inventory[name]['size'])
+    return phone_hashes
+
+
+def copy_batch(source, batch, staging, dest, verified, state, backup, mode='hash'):
+    """Copy with the source's ``fetch``, hash each copy, and publish only equal files."""
+    inventory = source.inventory
+    total = sum(inventory[name]['size'] for name in batch)
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    phone_hashes = source.fetch(batch, staging, mode)
     published = []
     for name in batch:
         staged = staging / name
@@ -208,11 +220,11 @@ def stopped(state, source, dest, args, backup, exc, batch_number, batch_total, v
           file=sys.stderr)
     resume = f'erawan backup run {source.location} "{dest}" --job {state.name}'
     if isinstance(exc, PhoneEndpointChanged):
-        print('  Replug the original phone and resume:', file=sys.stderr)
+        print(f'  {source.replug_text} and resume:', file=sys.stderr)
         print(f'    {resume}', file=sys.stderr)
-        print('  Use adb://SERIAL/... to bind a job to one phone.', file=sys.stderr)
+        print(f'  Use {source.bind_hint} to bind a job to one phone.', file=sys.stderr)
     else:
-        print('  Reconnect the phone (erawan phone list) and resume:', file=sys.stderr)
+        print(f'  {source.reconnect_text} and resume:', file=sys.stderr)
         print(f'    {resume}', file=sys.stderr)
     return 4
 
@@ -227,7 +239,7 @@ def run(args, source, state, excludes, options, backup):
         import fcntl
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         bind(state, source, dest, excludes, backup)
-        if source.serial in source.allow_managed and \
+        if source.transport == 'adb' and source.serial in source.allow_managed and \
                 source.serial in adb_endpoint.coordinator_lookup()['devices']:
             backup.log(state, f'Phone {source.serial} is managed by the device coordinator; '
                        'this job overrides that (--allow-managed)')
@@ -240,11 +252,11 @@ def run(args, source, state, excludes, options, backup):
                 raise ValueError(f'{key.replace("_", "-")} is fixed for this catalog; use a new job')
         options['reference_time'] = previous.get('reference_time', time.time())
         backup.atomic_json(saved_path, options)
-        details = adb_endpoint.phone_details(source.serial)
+        details = source.details()
         backup.status(state, source=source.location, destination=str(dest),
                       exclusion_file=str(excludes), phase='starting', pid=os.getpid(),
-                      verification_mode='hash', transport='adb',
-                      phone_serial=source.serial, phone_model=details.get('model'),
+                      verification_mode=source.verification(args.verify_mode),
+                      transport=source.transport, **source.status_fields(details),
                       verification_required=True, verified_files=0, completed=None)
         filters = {key: options.get(key) for key in
                    ('min_size', 'max_size', 'min_age', 'max_age', 'reference_time')}
@@ -287,7 +299,8 @@ def run(args, source, state, excludes, options, backup):
                 try:
                     source.check()
                     backup.check_local_destination(dest, mount, device)
-                    moved += copy_batch(source, batch, staging, dest, verified, state, backup)
+                    moved += copy_batch(source, batch, staging, dest, verified, state, backup,
+                                        args.verify_mode)
                 except (PhoneEndpointChanged, PhoneUnavailable) as exc:
                     return stopped(state, source, dest, args, backup, exc, batch_number - 1,
                                    batch_total, sum(name in verified for name in selected))
@@ -314,5 +327,5 @@ def run(args, source, state, excludes, options, backup):
                           completed=backup.stamp(), verification_required=False)
             (state / 'cursor.txt').write_text(str(len(catalog)) + '\n')
             print(f'✓ Verified {len(selected):,} files from 📱 {source.location} '
-                  f'(SHA-256 on the phone equals each copy). The phone was not modified.')
+                  f'({source.verified_claim}). The phone was not modified.')
             return 0

@@ -313,7 +313,7 @@ Docker sources retain their files; `--delete-source-after-verify` is unavailable
 
 ### Android phone paths
 
-An Android phone can be a backup **source** over USB, through `adb`. Write the folder as `adb://SERIAL/absolute/path`, or as `adb://usb/absolute/path` for the only phone that is ready on USB. Run `erawan phone list` first: it shows each phone's state and the one step that makes it ready.
+An Android phone can be a backup **source** over USB, through `adb`, or over Wi‑Fi through KDE Connect (`kdeconnect://`, [below](#phone-over-wifi-kde-connect)), which needs no developer options. Over USB, write the folder as `adb://SERIAL/absolute/path`, or as `adb://usb/absolute/path` for the only phone that is ready on USB. Run `erawan phone list` first: it shows each phone's state and the one step that makes it ready.
 
 ```sh
 erawan phone list
@@ -360,7 +360,7 @@ The override changes only whether Erawan may open the phone. It still only lists
 
 **The phone is never changed.** Erawan only lists, hashes and reads files on the phone. Phone jobs refuse `--delete-source-after-verify`, and no phone job writes to or deletes from the phone.
 
-**Limits for now.** The destination must be a dedicated local directory on a mounted filesystem, as for local sources. Phone jobs refuse `--quarantine-days`, `--window`, `--daily-cap`, `--bwlimit`, `--max-prune-files`, `--max-prune-bytes`, `--transfers`, `--checkers`, `--verify-mode size` and `--no-verify`. They run no restore preflight: the phone's shared storage has no ownership, modes or extended attributes to keep, and content and modification time are checked directly. The browser lists phone folders but does not preview or size‑scan them. MTP, Wi‑Fi, include lists written by other tools, and phones as destinations are later phases.
+**Limits for now.** The destination must be a dedicated local directory on a mounted filesystem, as for local sources. Phone jobs refuse `--quarantine-days`, `--window`, `--daily-cap`, `--bwlimit`, `--max-prune-files`, `--max-prune-bytes`, `--transfers`, `--checkers`, `--verify-mode size` and `--no-verify`. They run no restore preflight: the phone's shared storage has no ownership, modes or extended attributes to keep, and content and modification time are checked directly. The browser lists phone folders but does not preview or size‑scan them. MTP, adb over Wi‑Fi, include lists written by other tools, and phones as destinations are later phases.
 
 **Which adb server.** Erawan uses your own adb server and always addresses one phone with `-s SERIAL`, after checking that it is a USB connection. It never runs `adb connect`. If Erawan has to start the server, it starts it with Wi‑Fi discovery off (`ADB_MDNS=0`, `ADB_MDNS_AUTO_CONNECT=0`), so it cannot take over a phone that another adb server holds over Wi‑Fi, such as a device coordinator's.
 
@@ -389,7 +389,15 @@ The runner saves an inventory of the phone folder, binds the job to the remote's
 
 #### Phone over Wi‑Fi (KDE Connect)
 
-[KDE Connect](https://kdeconnect.kde.org/) reads a phone over Wi‑Fi with **no cable, no developer options and no Termux**. It's a free app on the phone, and it's built into KDE Plasma on the computer (GNOME users can install GSConnect). Its "Filesystem expose" feature mounts the phone's storage as a folder on the computer, and Erawan backs that folder up like any local source.
+[KDE Connect](https://kdeconnect.kde.org/) reads a phone over Wi‑Fi with **no cable, no developer options and no Termux**. It's a free app on the phone, and it's built into KDE Plasma on the computer (on other desktops, install the `kdeconnect` package, which runs the same daemon). Erawan names the phone directly, as `kdeconnect://DEVICE/absolute/path`, where DEVICE is the phone's KDE Connect name or its id:
+
+```sh
+erawan phone list
+erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download' /run/media/you/card/phone-downloads
+erawan backup run  'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download' /run/media/you/card/phone-downloads
+```
+
+Quote the location when the name has spaces. `kdeconnect://3c0ced8d48eb48be817773b3034137a7/...` names the same phone by its id (`kdeconnect-cli -l` lists both).
 
 **One‑time setup on the phone.**
 
@@ -404,30 +412,37 @@ The runner saves an inventory of the phone folder, binds the job to the remote's
 
     The same switch is also in the phone's **Settings** app (the grey gear, *not* KDE Connect's own Settings screen): **Apps → Special app access → All files access → KDE Connect**. You can also type **all files** into the search bar at the top of Settings.
 
-**On the computer.** Mount the phone, either from the KDE Connect tray applet (**Browse this device**), from Dolphin, or from a shell:
+**What Erawan does.** It asks your own KDE Connect daemon, over D‑Bus, to mount the phone (the same mount as **Browse this device**), then reads the folder through that mount at `/run/user/UID/ID`. It uses systemd's `busctl` for that, and never starts the daemon, pairs, unpairs, shares files or changes KDE Connect's settings; set `ERAWAN_BUSCTL` to a `busctl` that is not on `PATH`. The job is bound to the phone's id when it starts: if the name later belongs to another paired phone, the job stops with "the phone behind kdeconnect://NAME changed" and keeps every verified file. Paths follow the `adb://` rules: `/sdcard` becomes `/storage/emulated/0`, and empty, `.` and `..` components and control characters are refused.
 
-```sh
-kdeconnect-cli -l                       # find the phone's id
-ID=3c0ced8d48eb48be817773b3034137a7     # yours will differ
-qdbus6 org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp.mountAndWait
-qdbus6 org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp.mountPoint
-```
+**Long jobs and Wi‑Fi drops.** Before every batch the runner checks that the mount is live, and asks the daemon to mount the phone again if it is not. A copy that fails because the mount dropped is retried once after a remount. If the phone is still out of reach, the job stops (exit 4) with "Open KDE Connect on the phone, on the same Wi‑Fi", keeps every verified file, and the same command resumes it later. Keep the phone awake and charging during a long job. Expect about 3&nbsp;MB/s over Wi‑Fi, roughly a twelfth of `adb://` over USB.
 
-The mount point is `/run/user/UID/ID`. Back a folder up from it to a dedicated destination on a mounted disk:
+**What the check proves.** The phone's SFTP server has no shell, so the phone can't hash its own files the way `adb://` does with the phone's `sha256sum`. Instead, Erawan hashes the bytes as it reads them through the mount, writes them to `DEST/.erawan-partial/JOB`, hashes that copy again from the destination disk, and moves it into place only when both SHA‑256 values are equal, keeping the phone's modification time. That proves the copy holds exactly the bytes that came through KDE Connect. It does **not** prove those bytes equal the file in the phone's storage: only a hash computed on the phone could. SSH's own integrity checks protect the bytes on the way. `--verify-mode content` also reads each file through the mount a second time and requires the same SHA‑256 (twice the Wi‑Fi time), which catches a file that changed or read differently. For a full proof against the original, compare with checksums from elsewhere, such as a torrent's piece hashes.
 
-```sh
-SRC="/run/user/$(id -u)/$ID/storage/emulated/0/Download"
-erawan backup plan "$SRC" /run/media/you/card/phone-downloads --job phone-downloads
-erawan backup run  "$SRC" /run/media/you/card/phone-downloads --job phone-downloads --require-mount --accept-fidelity-loss
-```
+**The phone is never changed.** Files are only opened for reading. `kdeconnect://` jobs refuse `--delete-source-after-verify`, and have the same limits as `adb://` jobs (above), plus `--require-mount`, because Erawan manages the mount itself. There is no restore preflight, so `--accept-fidelity-loss` is not needed.
 
-**Why `--accept-fidelity-loss`:** the restore preflight can't read extended attributes through KDE Connect's mount (`Operation not supported`), so it pauses the first run. The phone's shared storage keeps no ownership, modes or extended attributes, so nothing is lost by going ahead.
+**`erawan phone list`** has a KDE Connect section below the USB phones. It reads the paired phones from the daemon and never mounts one:
+
+| State | What it means | What to do |
+| --- | --- | --- |
+| `reachable` | Paired, on the network and offering file browsing. | Nothing. `phone list` prints a `backup plan` command, and the last mount error if there was one. *"Permissions missing: filesystem access"* means All files access is off (above). |
+| `no-sftp` | Paired and reachable, but the phone does not offer file browsing. | In KDE Connect on the phone, open this computer's page → Plugin settings → **Filesystem expose** on. |
+| `unreachable` | Paired, but KDE Connect cannot reach the phone now. | Open KDE Connect on the phone, on the same Wi‑Fi as this computer. Still unreachable? This host's firewall must let TCP and UDP 1714–1764 through, both ways. |
+| `firewall` | Unreachable, and a probe to the phone's last known address was rejected by **this host's own firewall**. | Allow TCP and UDP 1714–1764 to and from the phone in this host's firewall. |
+
+The probe sends one TCP connection attempt and one empty UDP datagram to KDE Connect's port 1716. It reports `firewall` only on evidence that this computer itself refused them: `connect()` failing with "Operation not permitted", or an ICMP rejection sent from this computer's own address. KDE Connect doesn't report a phone's address over D‑Bus, so Erawan probes only when it can read one from the phone's (possibly stale) KDE Connect mount in the kernel's mount table. With no known address it gives both pieces of advice. Rules that drop traffic coming **in** to this computer can't be seen from here. Set `ERAWAN_BUSCTL` to an empty value to leave the section out. `phone list --json` adds the same facts under `kdeconnect`.
 
 **Unfinished downloads:** apps leave partial files beside finished ones, and some are hidden. Flud, for example, writes `.HASH.fludparts`. Look for dot‑files in the plan output (`erawan backup plan … --limit 0`) and add them to the exclusion file.
 
-`--require-mount` stops the job if the phone drops off Wi‑Fi and the mount goes away, rather than seeing an empty folder. Rerun the same command after remounting and the job resumes. Keep the phone awake and charging during a long job. Erawan only reads from the mount: don't add `--delete-source-after-verify`.
+**Without `kdeconnect://`.** GSConnect on GNOME is a separate implementation with its own D‑Bus interface, which `kdeconnect://` doesn't use. Its mount, like KDE Connect's, can still be backed up as an ordinary local folder. Mount the phone from the tray applet or Dolphin (**Browse this device**), then:
 
-**A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"*. From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works.
+```sh
+SRC="/run/user/$(id -u)/$ID/storage/emulated/0/Download"
+erawan backup run "$SRC" /run/media/you/card/phone-downloads --job phone-downloads --require-mount --accept-fidelity-loss
+```
+
+The restore preflight can't read extended attributes through the mount (`Operation not supported`), so it pauses the first run; the phone's shared storage keeps none, so `--accept-fidelity-loss` loses nothing. `--require-mount` stops the job if the mount goes away, rather than seeing an empty folder. This route verifies like any local source and doesn't remount on its own.
+
+**A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"* (a rule of that kind is what the `firewall` state in `phone list` looks for, when it knows the phone's address). From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works. The coordinator's hands‑off rule and `--allow-managed` apply to `adb://` only: KDE Connect doesn't share the adb connection the coordinator owns.
 
 ### Rsync over SSH
 

@@ -50,7 +50,8 @@ HELP_LINES = (
     ('directories duplicates', 'Find identical files; --apply links or deletes reviewed copies'),
     ('directories consolidate', 'Review a union into KEEP; --apply copies and verifies'),
     ('directories report', 'Generate an HTML or JSON consolidation outcome report'),
-    ('phone list', 'Android phones on USB, their state, and how to make one ready'),
+    ('phone list', 'Android phones on USB and over KDE Connect, their state, and how to make '
+                   'one ready'),
     ('drive configure', 'Configure a read-only rclone Google Drive remote'),
     ('r2 configure', 'Configure an rclone R2 remote'),
     ('r2 create-bucket', 'Create an R2 bucket after explicit confirmation'),

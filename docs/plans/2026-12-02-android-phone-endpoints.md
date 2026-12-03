@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1, 6, 8 and 9 pass; steps 2 to 5 and 7 need the Pixel on USB and are not run yet.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14 to 18 need the Pixel on Wi‑Fi (and step 18 root) and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -174,7 +174,7 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 1 | `erawan backup plan adb://SERIAL/PATH DEST` | catalog on the phone, show counts, sizes and the batches |
 | 1 | `erawan backup run adb://SERIAL/PATH DEST` | copy and verify, with normal `status` / `watch` / `remaining` |
 | 1 | `erawan wizard` | new "Android phone" source choice that lists phones in `ready` state |
-| 1b | `kdeconnect://DEVICE/PATH` source, a KDE Connect section in `erawan phone list` | wireless copies for typical users through KDE Connect's SFTP mount, hashed after the copy. **Next after phase 1** (Will, 2026‑12‑03: no cable, typical users). |
+| 1b | `kdeconnect://DEVICE/PATH` source, a KDE Connect section in `erawan phone list` | wireless copies for typical users through KDE Connect's SFTP mount, hashed after the copy (Will, 2026‑12‑03: no cable, typical users). **Built 2026‑12‑03.** |
 | 1c | `erawan phone receive --job JOB` | Quick Share receiver: wireless, no app, no developer mode, phone‑initiated. |
 | 2 | `--include-from FILE`, `--select camera`, `--select quiet:MIN`, `--no-partial-guard` | generic guards, plus an include list written by any outside tool |
 | 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. Any app that tracks those files (a torrent client, a gallery) is the person's to tidy up. |
@@ -205,6 +205,8 @@ Every phase updates the docs in the same commit as its code. Phase 1 is not done
 | [`man/man1/erawan.1`](../../man/man1/erawan.1) | ~~`phone list` (with `--wait` and `--json`), and `adb://` in the SOURCE description.~~ Done in `48c6fa0`. |
 | [`docs/quick-start.md`](../quick-start.md) | ~~One short "back up a phone folder" example, if it fits the page's two use cases. Otherwise a link to the user guide section.~~ Done in `48c6fa0`. |
 | Phase 0 | ~~A *Phone over SSH (Termux)* subsection in the user guide, showing the existing `ssh://` route. It ships before phase 1, since it is docs only.~~ Done in `66130c6`; the subsection uses an rclone SFTP source, because `ssh://` is a destination only. |
+
+| Phase 1b (`kdeconnect://`) | Built 2026‑12‑03, in the same commit as the code: **README** (source list, a Wi‑Fi phone node in "How it works", a Requirements line); **user guide** (*Phone over Wi‑Fi (KDE Connect)* rewritten around `kdeconnect://`: setup, what Erawan does over D‑Bus, drops and remounts, what the hash proves and doesn't, the `phone list` states and the firewall probe, and the mounted‑folder route kept for GSConnect); **technical spec** (new *KDE Connect phone endpoints* section: grammar, the D‑Bus names read from kdeconnectd 25.12, binding, mount liveness, copy and verification, the probe); **man page** (`--source` grammar and paragraph, the `phone list` section, `ERAWAN_BUSCTL`, an example, `phone-verified.json`); **`--help`** of `backup run`, `backup plan` and `phone list`. |
 
 Later phases add their own rows: `--include-from` and the guards (phase 2), source deletion (3), phone destinations (4), and MTP and Wi‑Fi (5). The landing page on indri.studio changes only once phones are released, and as a separate item.
 
@@ -399,3 +401,121 @@ None. No cloud resources. Everything runs on the local machine and the phone.
     ```
 
     **PASS.** Erawan has no Taskfile, so `task md` was run as the script it wraps, `md-to-html.sh`; it printed no warnings.
+
+## Verification (phase 1b: `kdeconnect://`)
+
+Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D‑Bus through `busctl`, mount, catalog, firewall probe), the copy step `bin/kdeconnect_transport.py`, the source `KdeConnectSource` in `bin/remote_source.py` (a new `PhoneSource` base shared with `AdbSource`, so `bin/adb_transport.py` runs both), and the doctor section in `bin/phone.py`. Tests use `tests/fixtures/fake_busctl.py` (a daemon in a JSON file, writing a fake mount table) and a plain directory as the mount.
+
+**Measured against the real daemon, read‑only (2026‑12‑03).** The design's D‑Bus names hold on kdeconnectd 25.12: `busctl --user introspect org.kde.kdeconnect /modules/kdeconnect/devices/ID/sftp` lists `mountAndWait → b`, `mountPoint → s`, `isMounted → b`, `getMountError → s`, `unmount`; the device object has properties `name`, `type`, `isPaired`, `isReachable` and `hasPlugin(s)`; the daemon has `deviceNames(bb) → a{ss}`. The mount is `fuse.sshfs` from `kdeconnect@192.168.4.35:/` at `/run/user/1000/ID`, and `getDirectories` names `/run/user/1000/ID/storage/emulated/0`. The daemon reports **no device address** over D‑Bus, so the firewall probe takes it from the phone's KDE Connect mount row and runs only when one exists. Nothing was mounted, browsed or copied from the phone.
+
+**Findings that shaped the build.** (1) `kdeconnect://` parses as an rclone remote named `kdeconnect:` unless excluded, so `locations.is_remote` excludes it. (2) `select()` never reports a queued ICMP error; the probe waits with `poll()` for `POLLERR`. (3) GSConnect has its own D‑Bus interface, so `kdeconnect://` needs the KDE Connect daemon; the user guide keeps the mounted‑folder route for GSConnect.
+
+10. The KDE Connect tests pass with fakes only, and the adb tests stay green.
+
+    ```text
+    $ python3 -m pytest -q tests/test_kdeconnect_endpoint.py
+    ..............................                    [100%]
+    30 passed, 23 subtests passed in 16.83s
+    $ python3 -m pytest -q tests/test_adb_endpoint.py
+    ....................................................                                               [100%]
+    52 passed, 46 subtests passed in 23.85s
+    $ python3 -m pytest -q tests
+    581 passed, 14 skipped, 202 subtests passed in 646.16s (0:10:46)
+    ```
+
+    **PASS.** (The full run started before a last cosmetic change to the doctor's line wrapping in `bin/phone.py`; both targeted files above were rerun after it.) They cover the grammar and refusals (same wording as `adb://` and `docker://`), resolution by id, name and case, ambiguity and a changed phone, a missing daemon, the method allow‑list, mount, stale‑mount remount and each refusal, the doctor's states (it never calls `mountAndWait`), a whole job (copy, SHA‑256, mtime, read‑only phone files, rerun, exclusion prune), `--verify-mode content` reading twice, a differing copy never published, a dropped mount remounted and retried, a phone gone stopping with exit 4 and resuming, another phone answering for the name, refused options, and `backup plan`. The probe's kernel path (`IP_RECVERR`, `poll`) is exercised against loopback.
+
+11. `--help` names the new source and section.
+
+    ```text
+    $ erawan backup run --help | tr -s ' \n' ' ' | grep -o 'kdeconnect://DEVICE/path ([^)]*)'
+    kdeconnect://DEVICE/path (Android phone over Wi-Fi through KDE Connect, DEVICE its KDE Connect name or id)
+    $ erawan backup plan --help | tr -s ' \n' ' ' | grep -o 'kdeconnect://DEVICE/path ([^)]*)'
+    kdeconnect://DEVICE/path (Android phone over Wi-Fi through KDE Connect, DEVICE its KDE Connect name or id)
+    $ erawan phone list --help | grep -n "KDE Connect\|ERAWAN_BUSCTL"
+    3:List Android phones on USB and over KDE Connect, the state of each, and the one
+    13:KDE Connect (Wi-Fi, no developer options): reads the paired phones from the
+    14:user's own KDE Connect daemon over D-Bus. It never mounts, pairs or starts the
+    17:ERAWAN_BUSCTL names the busctl client; empty switches this section off.
+    ```
+
+    **PASS.**
+
+12. The doctor's KDE Connect section, as printed with the fake daemon (a reachable phone with a missing permission, and an unreachable one whose probe was rejected locally):
+
+    ```text
+    📶 KDE Connect phones (Wi-Fi, no developer options)
+      ● reachable    Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                     not mounted (a backup job mounts it)
+                     Last mount error: Permissions missing: filesystem access
+      Fix, on the phone:
+        Settings → Apps → Special app access → All files access → KDE Connect ON
+      Use it:
+        erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM' DEST
+      ✗ firewall     Moto G  9f00aa11bb22cc33dd44ee55ff667788
+                     Blocked by this host's firewall: a probe to 192.168.4.61 port 1716
+                     was rejected here (Operation not permitted).
+      Fix, on this computer:
+        Allow TCP and UDP 1714–1764 to and from 192.168.4.61 in its firewall.
+    ```
+
+    **PASS** (fake daemon; the real run is step 14).
+
+13. Every phase 1b doc row is done: `grep -c 'kdeconnect://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1` finds them, and the README and user guide render with no warnings.
+
+    ```text
+    $ grep -c 'kdeconnect://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1
+    README.md:3
+    docs/user-guide.md:8
+    docs/technical-spec.md:1
+    man/man1/erawan.1:7
+    $ ~/python-tui-lib/scripts/md-to-html.sh README.md docs/user-guide.md
+    Style: l-vangogh
+    /home/will/tmp/README.html (1119 KB)
+    /home/will/tmp/user-guide.html (1165 KB)
+    ```
+
+    **PASS.** No `mermaid.ink render failed` warning.
+
+14. **PENDING (needs the Pixel on Wi‑Fi, KDE Connect paired, All files access on).** `erawan phone list` shows the Pixel as `reachable` with a `backup plan` line, and never mounts it.
+
+    ```text
+    $ erawan phone list; echo "exit=$?"
+    $ erawan phone list --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["kdeconnect"]["phones"])'
+    ```
+
+15. **PENDING (Pixel on Wi‑Fi).** `erawan backup plan` lists the same files as a listing through the mount. Push a 3‑file fixture first (USB, as in step 5), or use any small folder.
+
+    ```text
+    $ erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download/erawan-fixture' ~/tmp/kde-test --limit 0
+    $ ID=3c0ced8d48eb48be817773b3034137a7; /usr/bin/find "/run/user/$(id -u)/$ID/storage/emulated/0/Download/erawan-fixture" -type f | wc -l
+    ```
+
+16. **PENDING (Pixel on Wi‑Fi; USB for the cross‑check).** `erawan backup run` of the fixture copies all three; the SHA‑256 of each copy equals the phone's own `sha256sum` over adb (a cross‑check `kdeconnect://` cannot make by itself), and the phone's listing is unchanged.
+
+    ```text
+    $ adb -d shell 'cd /storage/emulated/0/Download/erawan-fixture && find . -type f -exec stat -c "%n %s %Y" {} + && find . -type f -exec sha256sum {} +' > before.txt
+    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download/erawan-fixture' /run/media/will/worktrees/erawan-kde-fixture-dest --state-dir ~/tmp/kde-state; echo "run-exit=$?"
+    $ (cd /run/media/will/worktrees/erawan-kde-fixture-dest && /usr/bin/find . -type f -exec sha256sum {} +)
+    $ adb -d shell 'cd /storage/emulated/0/Download/erawan-fixture && find . -type f -exec stat -c "%n %s %Y" {} + && find . -type f -exec sha256sum {} +' > after.txt; diff before.txt after.txt
+    ```
+
+17. **PENDING (Pixel on Wi‑Fi).** A dropped connection remounts or stops cleanly: start a run of a folder of a few hundred MB, switch Wi‑Fi off on the phone during a batch, switch it back on. The run either remounts and finishes (`mountAndWait` again) or stops with exit 4 and "Open KDE Connect on the phone"; rerunning the same command finishes, and every copy's SHA‑256 matches step 16's method.
+
+    ```text
+    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM/Camera' /run/media/will/worktrees/erawan-kde-drop --state-dir ~/tmp/kde-drop; echo "run-exit=$?"
+    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM/Camera' /run/media/will/worktrees/erawan-kde-drop --state-dir ~/tmp/kde-drop; echo "rerun-exit=$?"
+    ```
+
+18. **PENDING (Pixel on Wi‑Fi, mounted first, and root).** A local reject rule is named as this host's firewall. Mount the phone (step 15), add a reject rule for its address, check `phone list`, then remove the rule. Record whether the daemon kept the stale mount row (then `firewall` is expected) or unmounted it (then there is no address, no probe, and the plain `unreachable` advice is expected).
+
+    ```text
+    $ PHONE=192.168.4.35
+    $ sudo nft add table inet erawan_probe_test
+    $ sudo nft add chain inet erawan_probe_test out '{ type filter hook output priority 0; policy accept; }'
+    $ sudo nft add rule inet erawan_probe_test out ip daddr $PHONE reject
+    $ grep kdeconnect /proc/self/mountinfo; erawan phone list
+    $ sudo nft delete table inet erawan_probe_test
+    ```
+
+**Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.

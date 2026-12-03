@@ -56,7 +56,8 @@ class FakePhone:
         env = {'ERAWAN_ADB': str(FAKE_ADB),
                'FAKE_ADB_DEVICES': str(self.devices),
                'FAKE_ADB_LOG': str(self.log),
-               'ERAWAN_COORDINATOR_CLI': ''}
+               'ERAWAN_COORDINATOR_CLI': '',
+               'ERAWAN_BUSCTL': ''}  # KDE Connect off: tests/test_kdeconnect_endpoint.py
         if isinstance(coordinator, str):
             env['ERAWAN_COORDINATOR_CLI'] = coordinator
         elif coordinator is not None:

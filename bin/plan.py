@@ -11,8 +11,8 @@ from pathlib import Path
 import sys
 import re
 import time
-from remote_source import (AdbSource, GoogleDriveSource, RemoteSource, saved_allow_managed,
-                           source_from_location)
+from remote_source import (AdbSource, GoogleDriveSource, KdeConnectSource, PhoneSource,
+                           RemoteSource, saved_allow_managed, source_from_location)
 import adb_endpoint
 import adb_transport
 import prices
@@ -409,10 +409,32 @@ def phone_lines(source, requested, result):
           file=sys.stderr)
 
 
+def kdeconnect_lines(source, result, verification_mode):
+    """How a KDE Connect job reads, copies and verifies; the phone is never written."""
+    details = source.details()
+    model = details.get('model') or 'Android phone'
+    print(f'PHONE\t📱 {model} {source.device_id} · KDE Connect over Wi-Fi · mounted at '
+          f'{source.mount_point}', file=sys.stderr)
+    selected = [(size, path) for size, action, path, _ in result['rows']
+                if action == 'COPY_OR_SKIP']
+    inventory = {path: {'size': size} for size, path in selected}
+    count = len(list(adb_transport.batches([path for _, path in selected], inventory)))
+    print(f'COPY\t{len(selected):,} files in {count:,} batches · read through KDE Connect\'s '
+          'SFTP mount (about 3 MB/s over Wi-Fi)', file=sys.stderr)
+    print('PHONE_VERIFY\tSHA-256 of the bytes read through the mount vs SHA-256 of each copy'
+          + (' · content: each file is read through the mount twice'
+             if verification_mode == 'content' else ''), file=sys.stderr)
+    print('PHONE_SOURCE\tnever modified (no --delete-source-after-verify for phones)',
+          file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(prog='erawan backup plan', description=__doc__)
     parser.add_argument('paths', nargs='*', metavar='PATH', help='SOURCE DEST for a new job')
-    parser.add_argument('--source')
+    parser.add_argument('--source', help='local directory, configured rclone remote, '
+                        'docker://CONTAINER/path, adb://SERIAL/path (Android phone over USB), '
+                        'or kdeconnect://DEVICE/path (Android phone over Wi-Fi through KDE '
+                        'Connect, DEVICE its KDE Connect name or id)')
     parser.add_argument('--dest')
     parser.add_argument('--job')
     parser.add_argument('--state-dir', type=Path)
@@ -621,17 +643,18 @@ def main():
                 parser.error('SSH transport accepts one fixed --bwlimit, not a timetable')
         if (args.drive_delete or args.accept_low_space) and not drive_dest.is_drive(destination):
             parser.error('--drive-delete and --accept-low-space require a Drive destination')
-        if isinstance(source, AdbSource):
+        if isinstance(source, PhoneSource):
             if not Path(destination).is_absolute():
                 parser.error('An Android phone source copies to a local or mounted directory '
                              'for now; give an absolute DEST path')
-            saved_serial = binding.get('source_phone_serial') if state is not None else None
-            if saved_serial and saved_serial != source.serial:
-                parser.error(f'the phone behind adb://{source.requested} changed: the job '
-                             f'started with {saved_serial}, now {source.serial} is attached')
+            saved_identity = binding.get(source.identity_key) if state is not None else None
+            if saved_identity and saved_identity != source.identity:
+                parser.error(f'the phone behind {source.requested_location} changed: the job '
+                             f'started with {saved_identity}, now {source.identity} is attached')
             if not verify or verification_mode == 'size':
-                parser.error('An Android phone source is always verified by SHA-256 on both ends')
-            verification_mode = 'hash'
+                parser.error('An Android phone source is always verified by SHA-256 of every '
+                             'file')
+            verification_mode = source.verification(verification_mode)
         if drive_dest.is_drive(destination):
             issue = BACKUP.destination_error(destination)
             if issue:
@@ -656,6 +679,8 @@ def main():
     if isinstance(source, AdbSource):
         phone_lines(source, args.source, result)
         allow_managed_lines(source, allowed)
+    elif isinstance(source, KdeConnectSource):
+        kdeconnect_lines(source, result, verification_mode)
     if drive_dest.is_drive(destination):
         try:
             rows = drive_dest.preview_inventory(destination)
@@ -788,7 +813,7 @@ def main():
                 parser.error(str(exc))
         print('Destination deletions are limited to exact excluded file paths.',
               file=sys.stderr)
-    elif isinstance(source, AdbSource):
+    elif isinstance(source, PhoneSource):
         print('Destination deletions are limited to this job\'s own verified copies of '
               'excluded files.', file=sys.stderr)
     else:

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from docker_endpoint import is_docker
 from adb_endpoint import is_adb
+from kdeconnect_endpoint import is_kdeconnect
 import quarantine
 import re
 import struct
@@ -350,10 +351,13 @@ def route_lines(status):
     destination = status.get('destination') or 'unknown destination'
     destination_icon = ('🐳' if is_docker(destination) else
                         '💾' if Path(destination).is_absolute() else '☁')
-    source_icon = ('🐳' if is_docker(source) else '📱' if is_adb(source) else
+    source_icon = ('🐳' if is_docker(source) else
+                   '📱' if is_adb(source) or is_kdeconnect(source) else
                    '☁' if status.get('drive_docs') else '📁')
     if is_adb(source) and status.get('phone_serial'):
         source += f" · {status.get('phone_model') or 'Android phone'} {status['phone_serial']}"
+    if is_kdeconnect(source) and status.get('phone_id'):
+        source += f" · {status.get('phone_model') or 'Android phone'} over KDE Connect"
     if status.get('drive_docs'):
         source += ' · Google Drive'
     phase = status.get('phase')
