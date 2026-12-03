@@ -322,7 +322,7 @@ None. No cloud resources. Everything runs on the local machine and the phone.
     ae9a6306a205417afddd14316cc1d0d5e04a98f1be10865dce643925ee070ce2  ./sub/c.txt (same)
     ```
 
-    **PASS** (2026‑12‑03) with a 3‑file fixture (6 B, 300 000 B, 6 B) pushed to `Download/erawan-fixture` and removed afterwards. **Not done:** the `adb exec-out tar` against `adb pull -a` measurement for the technical spec.
+    **PASS** (2026‑12‑03) with a 3‑file fixture (6 B, 300 000 B, 6 B) pushed to `Download/erawan-fixture` and removed afterwards. The `adb exec-out tar` against `adb pull -a` measurement was run afterwards and is in the technical spec (small files: tar 2.5 to 4 times faster; 100 MB file: pull about 3 times faster).
 
 6. `adb://sdcard/../etc` and other unsafe paths are refused with the same messages as `docker://`.
 

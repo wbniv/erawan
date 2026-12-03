@@ -50,7 +50,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
-- ✅ 2026‑12‑03 — [adb-phase1] `adb://` read‑only source and `erawan phone list` verified on the Pixel 8 Pro; not yet measured: tar vs pull. See [plan](docs/plans/2026-12-02-android-phone-endpoints.md#verification-phase-1).
+- ✅ 2026‑12‑03 — [adb-phase1] `adb://` read‑only source and `erawan phone list` verified on the Pixel 8 Pro; tar vs pull measured, in the spec. See [plan](docs/plans/2026-12-02-android-phone-endpoints.md#verification-phase-1).
 - ✅ 2026‑12‑03 — [status-watch-hang] `status`/`watch` no longer wait on a held `scope.lock` (`scope.py --no-wait`); a second `scope.py` scan held it, not the runner. `790dda4`.
 - ✅ 2026‑11‑14 — [wizard-plan-preview] The wizard's `plan` preview now carries `--job`/`--state-dir`; `backup plan SOURCE DEST` accepts them. See [plan](docs/plans/2026-11-12-google-drive-destination.md).
 - [x] **Verify own-client Google Drive setup** — real-account client reuse passed on 2026-11-13; fresh tokens and all 8 fixture files verified. The separate 7-day Testing-expiry check remains unrun as documented. [plan](docs/plans/2026-11-12-google-drive-source.md#verification-own-client)
