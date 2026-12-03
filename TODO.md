@@ -32,7 +32,6 @@ Check conformance with `task todo:lint`.
 - [ ] **Make the Erawan repository public.**
 - [ ] **Add Erawan to biohack.net.**
 - [verify T2] **S3/R2 destinations can't choose a storage class.** Everything lands in R2 Standard ($0.015/GB‑mo); Infrequent Access ($0.01) suits backups, but retrieval fees and the 30‑day minimum interact with content verify and pruning. T2: mirrors `--chunk-size` end to end, plus plan warnings. [plan](docs/plans/2026-11-14-s3-storage-class.md) <!-- agent:a33f9c4f943b5e00d -->
-- [T2] **`erawan phone list` marks phones the device coordinator manages as hands‑off.** Read the coordinator's device list through its CLI (read‑only) and show those phones as "managed by the coordinator", never connected to. Will, 2026‑12‑02: the tools stay separate. T2: one read‑only lookup, after phase 1. [plan](docs/plans/2026-12-02-android-phone-endpoints.md)
 - [T3] **Wireless phone copies for typical users: `kdeconnect://DEVICE/PATH` source (phase 1b).** Will, 2026‑12‑03: "i'd prefer not to use a cable, but i'd also want typical users to be able to do, too". Mount through the KDE Connect daemon over D‑Bus, remount on drop, hash after copy, and add a KDE Connect section to `erawan phone list` that names a host‑firewall rejection. T3: the design is in the plan; a new endpoint module, transport and doctor section. [plan](docs/plans/2026-12-02-android-phone-endpoints.md#wireless-for-typical-users-kde-connect)
 - [T4] **No app, no developer mode, no cable: `erawan phone receive` as a Quick Share receiver (phase 1c).** Will, 2026‑12‑03: "can we support the phone directly without cable (and without developer support enabled)?" Stock Android's only built‑in wireless route is Quick Share, which is phone‑initiated, so Erawan receives into a job, stages, checks and files. Reuse an open‑source protocol implementation such as rquickshare as a helper. T4: a new protocol dependency, licence check and receive‑side job model. [plan](docs/plans/2026-12-02-android-phone-endpoints.md#no-app-and-no-developer-mode-erawan-as-a-quick-share-receiver)
 
@@ -50,6 +49,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
+- ✅ 2026‑12‑03 — [phone-coordinator-handsoff] `phone list` marks phones the coordinator lists as managed and never connects to them (`03cd6ee`); the Pixel is one, so `adb://` now refuses it. See [plan](docs/plans/2026-12-02-android-phone-endpoints.md).
 - ✅ 2026‑12‑03 — [adb-phase1] `adb://` read‑only source and `erawan phone list` verified on the Pixel 8 Pro; tar vs pull measured, in the spec. See [plan](docs/plans/2026-12-02-android-phone-endpoints.md#verification-phase-1).
 - ✅ 2026‑12‑03 — [status-watch-hang] `status`/`watch` no longer wait on a held `scope.lock` (`scope.py --no-wait`); a second `scope.py` scan held it, not the runner. `790dda4`.
 - ✅ 2026‑11‑14 — [wizard-plan-preview] The wizard's `plan` preview now carries `--job`/`--state-dir`; `backup plan SOURCE DEST` accepts them. See [plan](docs/plans/2026-11-12-google-drive-destination.md).
