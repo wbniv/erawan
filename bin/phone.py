@@ -3,7 +3,9 @@
 
 Reads the user's own adb server (``adb devices -l``) and the USB bus (sysfs).
 It never runs ``adb connect`` and never reaches a phone another adb server
-holds, such as a device coordinator's.
+holds. A phone the device coordinator lists (read through the coordinator's CLI,
+matched by serial) shows as "managed by the coordinator" and is never connected
+to. ERAWAN_COORDINATOR_CLI names that CLI; empty switches the lookup off.
 """
 
 import argparse
@@ -13,7 +15,7 @@ import sys
 import adb_endpoint
 
 MARKS = {'ready': '●', 'unauthorized': '✗', 'no-permissions': '✗', 'offline': '✗',
-         'mtp-only': '▲', 'busy': '○', 'wifi': '○'}
+         'mtp-only': '▲', 'busy': '○', 'wifi': '○', 'managed': '◇'}
 INDENT = ' ' * 17
 
 FIXES = {
@@ -38,6 +40,9 @@ FIXES = {
     'busy': ('The phone offers adb, but your adb server does not list it.',
              ['Another adb server holds its USB interface (for example a device',
               'coordinator\'s). Erawan never touches a phone another server holds.']),
+    'managed': ('Managed by the coordinator (hands-off): Erawan never connects to it.',
+                ['The device coordinator lists this phone. The two tools stay separate,',
+                 'so use another phone as a backup source.']),
     'wifi': ('Connected to your adb server over Wi-Fi.',
              ['Erawan copies from phones over USB only; plug it in with a data cable.']),
 }
@@ -55,6 +60,8 @@ def phone_lines(phone):
     if state in ('mtp-only', 'busy') and phone.get('usb_id'):
         parts.append(phone['usb_id'])
     name = phone.get('model') or ('serial' if state != 'ready' else 'Android phone')
+    if state == 'managed':
+        parts.append(f"coordinator id {phone['coordinator_id']}")
     lines = [f'  {mark} {state:<12} {name}  ' + ' · '.join(parts)]
     if state == 'ready':
         facts = []
@@ -101,6 +108,7 @@ def main(argv=None):
         parser.error('--timeout applies only with --wait')
     try:
         adb = adb_endpoint.binary()
+        coordinator = adb_endpoint.coordinator_lookup()
         phones = adb_endpoint.phones()
         if args.wait and not any(phone['state'] == 'ready' for phone in phones):
             if not args.json:
@@ -118,8 +126,13 @@ def main(argv=None):
     except RuntimeError as exc:
         print(f'✗ {exc}', file=sys.stderr)
         return 2
+    if coordinator['problem']:
+        print(f"note: could not read the device coordinator's list ({coordinator['problem']}); "
+              'its phones are not marked.', file=sys.stderr)
     if args.json:
-        print(json.dumps({'phones': phones, 'adb': adb, 'server': 'user'}, ensure_ascii=False))
+        print(json.dumps({'phones': phones, 'adb': adb, 'server': 'user',
+                          'coordinator': coordinator['cli'] if not coordinator['problem'] else None},
+                         ensure_ascii=False))
     else:
         print(report(phones))
     return 0

@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
 
 BIN = Path(__file__).resolve().parents[1] / 'bin'
 FAKE_ADB = Path(__file__).resolve().parent / 'fixtures' / 'fake_adb.py'
+FAKE_COORDINATOR = Path(__file__).resolve().parent / 'fixtures' / 'fake_coordinator.py'
 sys.path.insert(0, str(BIN))
 import adb_endpoint as adb  # noqa: E402
 import adb_transport  # noqa: E402
@@ -38,20 +40,39 @@ def sha(path):
 
 
 class FakePhone:
-    """Point ERAWAN_ADB at the fake client with a devices file and a command log."""
+    """Point ERAWAN_ADB at the fake client with a devices file and a command log.
 
-    def __init__(self, root: Path, devices=READY):
+    The device coordinator's CLI is switched off unless ``coordinator`` is a list
+    of device records (or a CLI path); then ERAWAN_COORDINATOR_CLI names the fake
+    coordinator, which answers in ``coordinator_mode`` (ok, fail or hang).
+    """
+
+    def __init__(self, root: Path, devices=READY, coordinator=None, coordinator_mode='ok'):
         self.root = root
         self.devices = root / 'devices.txt'
         self.log = root / 'adb.log'
+        self.coordinator_log = root / 'coordinator.log'
         self.devices.write_text(devices)
-        self.patch = patch.dict(os.environ, {'ERAWAN_ADB': str(FAKE_ADB),
-                                             'FAKE_ADB_DEVICES': str(self.devices),
-                                             'FAKE_ADB_LOG': str(self.log)})
+        env = {'ERAWAN_ADB': str(FAKE_ADB),
+               'FAKE_ADB_DEVICES': str(self.devices),
+               'FAKE_ADB_LOG': str(self.log),
+               'ERAWAN_COORDINATOR_CLI': ''}
+        if isinstance(coordinator, str):
+            env['ERAWAN_COORDINATOR_CLI'] = coordinator
+        elif coordinator is not None:
+            records = root / 'coordinator.json'
+            records.write_text(json.dumps(coordinator))
+            env.update(ERAWAN_COORDINATOR_CLI=str(FAKE_COORDINATOR),
+                       FAKE_COORDINATOR_DEVICES=str(records),
+                       FAKE_COORDINATOR_MODE=coordinator_mode,
+                       FAKE_COORDINATOR_LOG=str(self.coordinator_log))
+        self.patch = patch.dict(os.environ, env)
 
     def __enter__(self):
         os.chmod(FAKE_ADB, 0o755)
+        os.chmod(FAKE_COORDINATOR, 0o755)
         adb._FIND_MODE.clear()
+        adb._COORDINATOR.clear()
         self.patch.start()
         return self
 
@@ -62,6 +83,11 @@ class FakePhone:
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def coordinator_calls(self):
+        if not self.coordinator_log.exists():
+            return []
+        return [json.loads(line) for line in self.coordinator_log.read_text().splitlines()]
 
 
 class SpellingTests(unittest.TestCase):
@@ -250,6 +276,136 @@ class PhoneDoctorTests(unittest.TestCase):
                 with redirect_stdout(io.StringIO()):
                     self.assertEqual(phone.main(['--wait', '--timeout', '5']), 0)
             self.assertIn(['wait-for-usb-device'], fake.calls())
+
+
+OTHER_SERIAL = '9B0000XYZ123'
+OTHER = f'{OTHER_SERIAL}       device usb:3-2 product:x model:Moto_G device:x transport_id:3\n'
+COORDINATED = [{'id': 'phone-pixel-8-pro', 'serial': SERIAL, 'model': 'Pixel 8 Pro'},
+               {'id': 'chromecast-test-01', 'serial': '2628105GN0GT7C', 'model': 'Chromecast'}]
+
+
+class CoordinatorTests(unittest.TestCase):
+    """Phones the device coordinator lists are hands-off: marked, never connected to."""
+
+    def listing(self, devices, *arguments, coordinator=COORDINATED, mode='ok', timeout=None):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sysfs = root / 'sysfs'
+            sysfs.mkdir()
+            fake_sysfs(sysfs, '3-1', adb_interface=True)
+            if OTHER_SERIAL in devices:
+                fake_sysfs(sysfs, '3-2', adb_interface=True, serial=OTHER_SERIAL, name='Moto G')
+            with FakePhone(root, devices, coordinator, mode) as fake, \
+                 patch.object(adb, 'SYSFS', sysfs), \
+                 patch.object(adb, 'COORDINATOR_TIMEOUT', timeout or adb.COORDINATOR_TIMEOUT):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors):
+                    code = phone.main(list(arguments))
+                calls = types.SimpleNamespace(adb=fake.calls(),
+                                              coordinator=fake.coordinator_calls())
+                return code, output.getvalue(), errors.getvalue(), calls
+
+    def test_listed_phone_is_marked_and_never_connected_to(self):
+        code, output, errors, fake = self.listing(READY)
+        self.assertEqual(code, 0, errors)
+        self.assertIn('◇ managed', output)
+        self.assertIn('Managed by the coordinator (hands-off)', output)
+        self.assertIn('phone-pixel-8-pro', output)
+        self.assertNotIn('● ready', output)
+        self.assertNotIn('erawan backup plan', output)
+        self.assertEqual(fake.coordinator, [{'argv': ['devices'], 'json': 'true'}])
+        self.assertFalse([call for call in fake.adb if SERIAL in call])
+        self.assertEqual({call[0] for call in fake.adb}, {'devices'})
+
+    def test_json_names_the_state_and_the_coordinator(self):
+        code, output, _, _ = self.listing(READY, '--json')
+        data = json.loads(output)
+        self.assertEqual([(item['state'], item['serial'], item['coordinator_id'])
+                          for item in data['phones'] if item['serial'] == SERIAL],
+                         [('managed', SERIAL, 'phone-pixel-8-pro')])
+        self.assertEqual(data['coordinator'], str(FAKE_COORDINATOR))
+
+    def test_unlisted_phone_is_unaffected(self):
+        code, output, errors, fake = self.listing(READY + OTHER)
+        self.assertEqual(code, 0, errors)
+        self.assertIn('◇ managed', output)
+        self.assertIn(f'erawan backup plan adb://{OTHER_SERIAL}/', output)
+        self.assertTrue([call for call in fake.adb if OTHER_SERIAL in call])
+        self.assertFalse([call for call in fake.adb if SERIAL in call])
+        code, output, _, _ = self.listing(READY, coordinator=COORDINATED[1:])
+        self.assertNotIn('managed', output)
+        self.assertIn('● ready', output)
+
+    def test_managed_phone_that_only_the_usb_bus_shows_is_still_marked(self):
+        code, output, _, fake = self.listing('')
+        self.assertIn('◇ managed', output)
+        self.assertNotIn('busy', output)
+        self.assertEqual(fake.adb, [['devices', '-l']])
+
+    def test_missing_cli_degrades_silently(self):
+        code, output, errors, _ = self.listing(READY, coordinator='/nonexistent/chromecast')
+        self.assertEqual(code, 0)
+        self.assertIn('● ready', output)
+        self.assertNotIn('managed', output)
+        self.assertEqual(errors, '')
+        code, output, _, _ = self.listing(READY, '--json', coordinator='/nonexistent/chromecast')
+        self.assertIsNone(json.loads(output)['coordinator'])
+
+    def test_failing_cli_degrades_with_a_note(self):
+        code, output, errors, _ = self.listing(READY, mode='fail')
+        self.assertEqual(code, 0)
+        self.assertIn('● ready', output)
+        self.assertIn("could not read the device coordinator's list", errors)
+        self.assertIn('exit 1', errors)
+
+    def test_hanging_cli_is_cut_off_by_the_timeout(self):
+        code, output, errors, _ = self.listing(READY, mode='hang', timeout=1)
+        self.assertEqual(code, 0)
+        self.assertIn('● ready', output)
+        self.assertIn('no answer within 1 seconds', errors)
+
+    def test_unparseable_answer_degrades_with_a_note(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / 'chromecast'
+            stub.write_text('#!/bin/sh\necho "not json"\n')
+            stub.chmod(0o755)
+            code, output, errors, _ = self.listing(READY, coordinator=str(stub))
+        self.assertEqual(code, 0)
+        self.assertIn('● ready', output)
+        self.assertIn('unreadable answer', errors)
+
+    def test_adb_location_for_a_managed_phone_is_refused_before_any_adb_call(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with FakePhone(Path(directory), READY, COORDINATED) as fake:
+                for location in (f'adb://{SERIAL}/sdcard', 'adb://usb/sdcard'):
+                    with self.assertRaisesRegex(adb.PhoneManaged,
+                                                'managed by the device coordinator'):
+                        adb.resolve(location)
+                with self.assertRaises(adb.PhoneManaged):
+                    AdbSource(f'adb://{SERIAL}/sdcard')
+                self.assertEqual(fake.calls(), [] if not fake.calls() else
+                                 [call for call in fake.calls() if call == ['devices', '-l']])
+                self.assertFalse([call for call in fake.calls() if SERIAL in call])
+
+    def test_usb_alias_skips_a_managed_phone_for_the_unmanaged_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with FakePhone(Path(directory), READY + OTHER, COORDINATED):
+                self.assertEqual(adb.resolve('adb://usb/sdcard'), OTHER_SERIAL)
+
+    def test_browser_offers_only_unmanaged_phones(self):
+        import browser
+        with tempfile.TemporaryDirectory() as directory:
+            with FakePhone(Path(directory), READY + OTHER, COORDINATED), \
+                 patch.object(adb, 'SYSFS', Path(directory) / 'none'):
+                self.assertEqual([phone['serial'] for phone in browser.ready_phones()],
+                                 [OTHER_SERIAL])
+
+    def test_lookup_is_reused_within_the_ttl(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with FakePhone(Path(directory), READY + OTHER, COORDINATED) as fake:
+                adb.resolve('adb://usb/sdcard')
+                adb.resolve(f'adb://{OTHER_SERIAL}/sdcard')
+                self.assertEqual(len(fake.coordinator_calls()), 1)
 
 
 class PhoneJobTests(unittest.TestCase):

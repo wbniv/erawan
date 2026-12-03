@@ -610,13 +610,19 @@ automatically. R2 and S3 require explicit per-scan confirmation.
 List Android phones on USB and the state of each: ready, unauthorized,
 mtp-only (the phone offers file transfer only because USB debugging is off;
 Wireless debugging is a different switch), no-permissions, offline, busy
-(another adb server holds its USB interface), or wifi (reached over Wi-Fi,
-never used). Each state is followed by the one step that makes the phone
+(another adb server holds its USB interface), wifi (reached over Wi-Fi,
+never used), or managed (the device coordinator lists the phone, so it is
+hands-off and Erawan never connects to it). Each state is followed by the one step that makes the phone
 ready; a ready phone gets a backup plan command. It reads the user's own adb
-server and the USB bus in sysfs and never runs adb connect. --wait, when no
+server and the USB bus in sysfs and never runs adb connect. The coordinator's
+device list is read, read-only, through its CLI (ERAWAN_COORDINATOR_CLI) and
+phones are matched by serial; if the CLI is absent, fails or does not answer
+within 15 seconds, no phone is marked and a failure is noted on standard error.
+An adb:// location that names a managed phone is refused, naming the
+coordinator. --wait, when no
 phone is ready, blocks on adb wait-for-usb-device and then lists; --timeout
 SECONDS gives up and exits 1. --json prints
-{"phones": [...], "adb": PATH, "server": "user"}.
+{"phones": [...], "adb": PATH, "server": "user", "coordinator": CLI or null}.
 .TP
 .B drive configure
 Create a read-only rclone Google Drive remote (scope drive.readonly) for use as a
@@ -1076,6 +1082,12 @@ the phone.
 The adb client used for adb:// sources and phone list, when adb is not on
 PATH or another binary is wanted. A server it starts has mDNS discovery and
 auto-connect switched off (ADB_MDNS=0, ADB_MDNS_AUTO_CONNECT=0).
+.TP
+.B ERAWAN_COORDINATOR_CLI
+The device coordinator's command line, which phone list and adb:// sources run
+as "CLI devices" (with WF_CC_JSON=true) to read its device list. Default
+/opt/wf-device-coordinator/bin/chromecast; an empty value switches the lookup
+off.
 .SH LIMITATIONS
 Each revision has a fixed catalog. Source files added later are omitted until
 an explicit rescan is reviewed and adopted. Change classification uses size and

@@ -335,8 +335,11 @@ erawan directories browse adb://usb/storage/emulated/0
 | `offline` | adb sees the phone, but the phone does not answer. | Replug the cable, or switch USB debugging off and on. |
 | `busy` | The phone offers adb, but your adb server does not list it: another adb server holds its USB interface. | Nothing: Erawan never touches a phone that another adb server holds. |
 | `wifi` | Your adb server reaches the phone over Wi‑Fi. | Plug it in: Erawan copies from phones over USB only for now. |
+| `managed` | The device coordinator lists this phone (matched by serial), so it is hands-off: `phone list` shows "Managed by the coordinator" and Erawan never connects to it. | Nothing: the two tools stay separate. Use another phone. |
 
 `erawan phone list --wait` returns as soon as a phone is ready on USB. It waits on adb's own `wait-for-usb-device` event, not on a timer; add `--timeout SECONDS` to give up and exit 1. `erawan phone list --json` prints the same list for scripts.
+
+**Phones the device coordinator manages.** If a device coordinator is installed, `phone list` asks its command line for its device list, read-only (`/opt/wf-device-coordinator/bin/chromecast devices`; set `ERAWAN_COORDINATOR_CLI` to another path, or to an empty value to skip the lookup). A phone whose serial is on that list is marked `managed`, gets no shell, pull or `backup plan` line, and an `adb://` location that names it (or `adb://usb` when it is the only phone ready) is refused with a message naming the coordinator. With no coordinator installed nothing changes. If the coordinator's command exists but fails or does not answer within 15 seconds, `phone list` prints a one-line note on standard error and marks nothing. The answer is reused for 60 seconds.
 
 **Paths.** `/sdcard` and `/storage/self/primary` are rewritten to `/storage/emulated/0`, because `/sdcard` is a symlink that the phone's `find` does not follow. A location with an empty, `.` or `..` component, or a control character, is refused, with the same rules and wording as `docker://`. File names with spaces, brackets and other punctuation are quoted safely.
 

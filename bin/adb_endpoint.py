@@ -7,12 +7,17 @@ checking that the serial is a USB transport. A server Erawan starts has mDNS
 discovery and auto-connect switched off, so it cannot reach a phone that
 another adb server (such as a device coordinator's) holds over Wi-Fi.
 
+A phone the device coordinator manages is hands-off: its device list is read
+through the coordinator's own CLI (read-only), a phone is matched by serial, and
+Erawan opens no adb connection to it.
+
 The phone is a read-only source: nothing here writes to or deletes from it.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -20,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 ADB = re.compile(r'^adb://([A-Za-z0-9][A-Za-z0-9._-]*)(/.*)$', re.DOTALL)
@@ -29,6 +35,10 @@ PRIMARY = '/storage/emulated/0'
 # find does not follow, so every alias is rewritten to the real directory.
 ALIASES = ('/sdcard', '/storage/self/primary')
 ENV_BINARY = 'ERAWAN_ADB'
+ENV_COORDINATOR = 'ERAWAN_COORDINATOR_CLI'  # empty switches the lookup off
+COORDINATOR_CLI = '/opt/wf-device-coordinator/bin/chromecast'
+COORDINATOR_TIMEOUT = 15  # seconds; the real CLI needs about 3 s to start
+COORDINATOR_TTL = 60  # seconds a lookup, or its failure, is reused
 SYSFS = Path('/sys/bus/usb/devices')
 DEVICE_KEYS = ('usb', 'product', 'model', 'device', 'transport_id')
 COMMAND_LIMIT = 30_000  # bytes of file names per adb shell command
@@ -41,6 +51,10 @@ class PhoneEndpointChanged(RuntimeError):
 
 class PhoneUnavailable(RuntimeError):
     """The phone is not ready on USB right now; the job can resume once it is."""
+
+
+class PhoneManaged(RuntimeError):
+    """The device coordinator manages this phone, so Erawan never connects to it."""
 
 
 def is_adb(value) -> bool:
@@ -142,6 +156,52 @@ def shell(serial, command, *, timeout=60, check=True) -> bytes:
     return run(['shell', command], serial=serial, timeout=timeout, check=check).stdout
 
 
+# ── the device coordinator's list (read-only) ───────────────────────────────
+
+_COORDINATOR: dict[str, tuple[float, dict]] = {}
+
+
+def coordinator_lookup() -> dict:
+    """The serials the device coordinator manages, read through its CLI.
+
+    Runs ``CLI devices`` with WF_CC_JSON=true, which only asks the coordinator
+    for its device records. Returns ``{'cli': path or None, 'devices': {serial:
+    record}, 'problem': text or None}``. A missing CLI is no problem (most
+    machines have no coordinator); a CLI that fails or hangs gives a problem and
+    no devices. The result, failures included, is reused for COORDINATOR_TTL.
+    """
+    cli = os.environ.get(ENV_COORDINATOR, COORDINATOR_CLI)
+    cached = _COORDINATOR.get(cli)
+    if cached and time.monotonic() - cached[0] < COORDINATOR_TTL:
+        return cached[1]
+    found = {'cli': None, 'devices': {}, 'problem': None}
+    if cli and os.path.isfile(cli) and os.access(cli, os.X_OK):
+        found['cli'] = cli
+        try:
+            result = subprocess.run([cli, 'devices'], stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=COORDINATOR_TIMEOUT,
+                                    env={**os.environ, 'WF_CC_JSON': 'true'}, check=False)
+            if result.returncode:
+                detail = result.stderr.decode('utf-8', 'replace').strip()[-200:]
+                found['problem'] = f'exit {result.returncode}: {detail}' if detail \
+                    else f'exit {result.returncode}'
+            else:
+                records = json.loads(result.stdout)
+                found['devices'] = {record['serial']: record for record in records
+                                    if isinstance(record, dict) and record.get('serial')}
+        except subprocess.TimeoutExpired:
+            found['problem'] = f'no answer within {COORDINATOR_TIMEOUT} seconds'
+        except (OSError, ValueError, TypeError) as exc:
+            found['problem'] = f'unreadable answer ({type(exc).__name__}: {exc})'
+    _COORDINATOR[cli] = (time.monotonic(), found)
+    return found
+
+
+def coordinator_label(record: dict) -> str:
+    """How the coordinator names a device: its id, which is what its own CLI takes."""
+    return record.get('id') or record.get('name') or record.get('model') or 'device'
+
+
 def parse_devices(text: str) -> list[dict]:
     """Rows of ``adb devices -l``; the state may contain spaces ("no permissions")."""
     rows = []
@@ -215,6 +275,7 @@ def phones(*, details=True, sysfs: Path | None = None) -> list[dict]:
     """Every phone the user's adb server or the USB bus can see, with its state."""
     listed = devices()
     usb = usb_phones(sysfs)
+    managed = coordinator_lookup()['devices']
     by_port = {item['port']: item for item in usb}
     by_serial = {item['serial']: item for item in usb if item['serial']}
     result, matched = [], set()
@@ -230,17 +291,22 @@ def phones(*, details=True, sysfs: Path | None = None) -> list[dict]:
                  'model': row['model'] or (bus['name'] if bus else None)}
         if not row['usb']:
             phone['state'] = 'wifi'
+        if row['serial'] in managed:
+            phone.update(state='managed', coordinator_id=coordinator_label(managed[row['serial']]))
         if phone['state'] == 'ready' and details:
             phone.update(phone_details(row['serial']))
         result.append(phone)
     for bus in usb:
         if bus['port'] in matched:
             continue
-        result.append({'state': 'busy' if bus['adb'] else 'mtp-only',
-                       'serial': bus['serial'], 'transport': 'usb', 'port': bus['port'],
-                       'usb_id': bus['usb_id'], 'model': bus['name']})
+        entry = {'state': 'busy' if bus['adb'] else 'mtp-only',
+                 'serial': bus['serial'], 'transport': 'usb', 'port': bus['port'],
+                 'usb_id': bus['usb_id'], 'model': bus['name']}
+        if bus['serial'] in managed:
+            entry.update(state='managed', coordinator_id=coordinator_label(managed[bus['serial']]))
+        result.append(entry)
     order = {'ready': 0, 'unauthorized': 1, 'no-permissions': 2, 'offline': 3,
-             'mtp-only': 4, 'busy': 5, 'wifi': 6}
+             'mtp-only': 4, 'busy': 5, 'wifi': 6, 'managed': 7}
     result.sort(key=lambda phone: (order.get(phone['state'], 9), phone['port'] or '',
                                    phone['serial'] or ''))
     return result
@@ -265,6 +331,12 @@ def phone_details(serial: str) -> dict:
     return {key: value for key, value in info.items() if value is not None}
 
 
+def managed_message(serial: str, record: dict) -> str:
+    return (f'Phone {serial} is managed by the device coordinator '
+            f'({coordinator_label(record)}); the tools stay separate, so Erawan never '
+            'connects to it. Use another phone.')
+
+
 def resolve(location, *, expected: str | None = None) -> str:
     """The serial behind a location; it must be ready on USB.
 
@@ -272,9 +344,16 @@ def resolve(location, *, expected: str | None = None) -> str:
     resolves to another phone, PhoneEndpointChanged stops the job.
     """
     serial, _ = split(location)
+    managed = coordinator_lookup()['devices']
+    if serial in managed:
+        raise PhoneManaged(managed_message(serial, managed[serial]))
     listed = devices()
     if serial == USB:
         ready = [row for row in listed if row['usb'] and row['state'] == 'device']
+        held = [row for row in ready if row['serial'] in managed]
+        ready = [row for row in ready if row['serial'] not in managed]
+        if not ready and held:
+            raise PhoneManaged(managed_message(held[0]['serial'], managed[held[0]['serial']]))
         if not ready:
             raise PhoneUnavailable('No Android phone is ready on USB; run erawan phone list')
         if len(ready) > 1:
