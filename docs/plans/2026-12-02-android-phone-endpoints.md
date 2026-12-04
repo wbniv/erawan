@@ -1034,3 +1034,27 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     ```
 
     **PASS.** A link from Chrome was declined as not a file, and an 815.4 MB video was declined against the 1 MiB cap before any byte arrived. The destination stayed empty (the staging folder was removed on stop). Not shown: the phone's own display of the declined transfers, which the person at the phone did not report.
+
+29. **PENDING (the owner's step: Pixel on the same Wi‑Fi as this computer, VPN off, Quick Share visibility "Everyone"; USB debugging on for the `adb` lines).** The helper patched to send keep‑alives receives the 815.4&nbsp;MB video from step 26 whole. The patch is two commits on a local branch `keepalive` in a scratch clone of [quickshare-cli-py](https://github.com/adityatelange/quickshare-cli-py) at `891c73b`: `3dc5763` (*receive: send every encrypted frame through one locked method*) and `67224f9` (*receive: send KEEP_ALIVE frames while a connection is open*). It was not posted upstream; the draft description is `qs-upstream/PR.md` in the same scratch folder. The patched helper runs from its own virtualenv in that folder. The installed helper in `~/.local/share/uv/tools/quickshare-cli-py`, which Erawan uses, is not touched. Stop any running `erawan phone receive` first, because both advertise the same device. The scratch folder is cleared by a reboot: if it is gone, clone again, check out `891c73b` and ask for the two commits again.
+
+    ```text
+    $ S=/tmp/claude-1000/-home-will-erawan/4ff16dc9-05a5-4c57-9cca-4baccd4d5f55/scratchpad
+    $ git -C $S/qs-upstream log --oneline -3
+    $ cd $S && uv venv -p 3.10 qs-patched-venv && VIRTUAL_ENV=$S/qs-patched-venv uv pip install -e ./qs-upstream
+    $ $S/qs-patched-venv/bin/quickshare receive -o /dev/shm/qs-patched --yes --debug --no-color -n "Erawan on will-latitude5320" 2>&1 | tee $S/qs-patched.log
+      (on the phone: the 815.4 MB .mkv → Share → Quick Share → "Erawan on will-latitude5320"; when "Transfer finished. Saved:" appears, Ctrl+C)
+    $ grep -E 'ConnectionRequest|KEEP_ALIVE|keep-alive|outcome=' $S/qs-patched.log
+    $ F=$(ls /dev/shm/qs-patched); sha256sum "/dev/shm/qs-patched/$F"
+    $ ADB=/home/will/android-sdk-local/platform-tools/adb
+    $ P=$($ADB -s 3A131FDJG005WF shell "find /sdcard -name '$F' -type f" | head -1); echo "$P"
+    $ $ADB -s 3A131FDJG005WF shell "sha256sum '$P'"
+    $ ls -A /dev/shm/qs-patched; rm -rf /dev/shm/qs-patched
+    ```
+
+    Expected: the `ConnectionRequest` line records the keep‑alive interval and timeout the phone announces (`0` means none, and then the patch uses 5&nbsp;s). A `-> KEEP_ALIVE seq_num=N` line appears about every 5&nbsp;s from the offer to the end, which is about 55 lines for 815.4&nbsp;MB at 2.9&nbsp;MB/s. The log ends with `outcome=completed`, not `outcome=sender_disconnected`. The two SHA‑256 values are equal, and the folder holds only the video, with no `.part` file. `uv pip install -e` fetches `editables` from PyPI. Where PyPI can't be reached, `uv pip install ./qs-upstream` installs from the local cache (that worked on 2026‑12‑04).
+
+    Optional: step 26 itself through Erawan with the patched helper. This needs a mounted destination, or `/dev/shm` as in step 26.
+
+    ```text
+    $ ERAWAN_QUICKSHARE=$S/qs-patched-venv/bin/quickshare erawan phone receive /dev/shm/qs-drop --yes --once --max-bytes 2GiB --timeout 900 --job qs-step29; echo "exit=$?"
+    ```
