@@ -12,20 +12,26 @@ import io
 import json
 import os
 from pathlib import Path
+import select
+import shutil
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import warnings
 from unittest.mock import call, patch
 
 
 BIN = Path(__file__).resolve().parents[1] / 'bin'
 FAKE_BUSCTL = Path(__file__).resolve().parent / 'fixtures' / 'fake_busctl.py'
 FAKE_ADB = Path(__file__).resolve().parent / 'fixtures' / 'fake_adb.py'
+STALL_FUSE = Path(__file__).resolve().parent / 'fixtures' / 'stall_fuse.py'
+ERAWAN = Path(__file__).resolve().parents[1] / 'bin' / 'erawan'
 sys.path.insert(0, str(BIN))
 import adb_endpoint  # noqa: E402
 import adb_transport  # noqa: E402
@@ -472,6 +478,17 @@ class PhoneDoctorTests(unittest.TestCase):
         self.assertNotIn('KDE Connect', out.getvalue())
 
 
+def blocking_stat(point):
+    """A stat command for kde.STAT_COMMAND that answers for every path but ``point``,
+    whose stat blocks for 30 s, as on a half-dead sshfs."""
+    return (sys.executable, '-c',
+            'import os, stat, sys, time\n'
+            'blocked, path = sys.argv[1:]\n'
+            'if path == blocked:\n'
+            '    time.sleep(30)\n'
+            'sys.exit(0 if stat.S_ISDIR(os.stat(path).st_mode) else 3)', str(point))
+
+
 class DoctorDeadlineTests(unittest.TestCase):
     """Step 18's hang: the first phone list with a reject rule ran past 60 s.
 
@@ -504,24 +521,14 @@ class DoctorDeadlineTests(unittest.TestCase):
         return result['found'], result['took']
 
     def test_a_stat_that_never_returns_is_abandoned_and_the_firewall_named(self):
-        release = threading.Event()
-        real_stat = os.stat
         with FakeKdeConnect(self.root) as fake, \
              patch.object(kde, 'STAT_TIMEOUT', 0.3), \
              patch.object(kde, 'probe', return_value=LOCAL_REJECTION) as probed:
             point = fake.read()['devices'][DEVICE]['mount_point']
             stale_mount(fake)
             fake.update(DEVICE, reachable=True)  # the daemon has not noticed
-
-            def stat(path, *args, **kwargs):
-                if os.fspath(path) == point:
-                    release.wait()  # a FUSE request the dead sshfs never answers
-                return real_stat(path, *args, **kwargs)
-            try:
-                with patch('os.stat', side_effect=stat):
-                    found, took = self.timed_phones()
-            finally:
-                release.set()
+            with patch.object(kde, 'STAT_COMMAND', blocking_stat(point)):
+                found, took = self.timed_phones()
         self.assertLess(took, 0.3 + 3.0)
         self.assertEqual(probed.call_args_list, PROBED)
         item = found['phones'][0]
@@ -530,8 +537,6 @@ class DoctorDeadlineTests(unittest.TestCase):
         self.assertIsNone(found['problem'])
 
     def test_a_stalled_mount_without_a_rejection_says_it_does_not_answer(self):
-        release = threading.Event()
-        real_stat = os.stat
         with FakeKdeConnect(self.root) as fake, \
              patch.object(kde, 'STAT_TIMEOUT', 0.3), \
              patch.object(kde, 'probe', side_effect=lambda address, **_: {
@@ -539,16 +544,8 @@ class DoctorDeadlineTests(unittest.TestCase):
             point = fake.read()['devices'][DEVICE]['mount_point']
             stale_mount(fake)
             fake.update(DEVICE, reachable=True)
-
-            def stat(path, *args, **kwargs):
-                if os.fspath(path) == point:
-                    release.wait()
-                return real_stat(path, *args, **kwargs)
-            try:
-                with patch('os.stat', side_effect=stat):
-                    found, _ = self.timed_phones()
-            finally:
-                release.set()
+            with patch.object(kde, 'STAT_COMMAND', blocking_stat(point)):
+                found, _ = self.timed_phones()
         text = phone.kdeconnect_report(found)
         self.assertIn('● reachable', text)
         self.assertIn(f'mounted at {point},\n' + phone.INDENT +
@@ -557,15 +554,8 @@ class DoctorDeadlineTests(unittest.TestCase):
         self.assertFalse(found['phones'][0]['mounted'])
 
     def test_mount_does_not_hang_on_a_stat_that_never_returns(self):
-        release = threading.Event()
-        real_stat = os.stat
         with FakeKdeConnect(self.root) as fake, patch.object(kde, 'STAT_TIMEOUT', 0.3):
             point = kde.mount(DEVICE)
-
-            def stat(path, *args, **kwargs):
-                if os.fspath(path) == point:
-                    release.wait()
-                return real_stat(path, *args, **kwargs)
             outcome, started = {}, time.monotonic()
 
             def work():
@@ -574,15 +564,12 @@ class DoctorDeadlineTests(unittest.TestCase):
                 except Exception as exc:  # noqa: BLE001 - the test checks which
                     outcome['error'] = exc
                 outcome['took'] = time.monotonic() - started
-            try:
-                with patch('os.stat', side_effect=stat):
-                    worker = threading.Thread(target=work, daemon=True)
-                    worker.start()
-                    worker.join(self.GUARD)
-                    self.assertFalse(worker.is_alive(),
-                                     f'mount() still running after {self.GUARD:g} s')
-            finally:
-                release.set()
+            with patch.object(kde, 'STAT_COMMAND', blocking_stat(point)):
+                worker = threading.Thread(target=work, daemon=True)
+                worker.start()
+                worker.join(self.GUARD)
+                self.assertFalse(worker.is_alive(),
+                                 f'mount() still running after {self.GUARD:g} s')
             self.assertIsInstance(outcome.get('error'), adb_endpoint.PhoneUnavailable)
             self.assertLess(outcome['took'], 2 * 0.3 + 3.0)
             self.assertEqual(fake.methods().count('unmount'), 1)
@@ -603,6 +590,130 @@ class DoctorDeadlineTests(unittest.TestCase):
         self.assertIn('note: KDE Connect was too slow', text)
         self.assertNotIn('No phone paired', text)
         self.assertNotIn('apt install kdeconnect', text)
+
+
+def fuse_available() -> bool:
+    return (sys.platform.startswith('linux') and shutil.which('fusermount3') is not None
+            and os.access('/dev/fuse', os.R_OK | os.W_OK))
+
+
+class StalledFuse:
+    """A real FUSE mount that holds every request for ``hold`` seconds, like a
+    half-dead sshfs (tests/fixtures/stall_fuse.py), unmounted on exit."""
+
+    def __init__(self, root: Path, hold: float, fsname='kdeconnect@phone.invalid:/'):
+        self.point = root / 'stalled'
+        self.point.mkdir()
+        self.hold, self.fsname = hold, fsname
+
+    def __enter__(self):
+        self.server = subprocess.Popen(
+            [sys.executable, str(STALL_FUSE), str(self.point), str(self.hold), self.fsname],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        if self.server.stdout.readline().strip() != 'ready':
+            self.server.kill()
+            self.server.wait()
+            raise unittest.SkipTest('could not mount the stand-in FUSE filesystem')
+        return self
+
+    def __exit__(self, *exc):
+        # Ending the server aborts the connection, which releases anything still held.
+        self.server.terminate()
+        self.server.wait()
+        self.server.stdout.close()
+        subprocess.run(['fusermount3', '-u', '-z', str(self.point)], check=False,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+
+
+@unittest.skipUnless(fuse_available(), 'needs /dev/fuse and fusermount3 (no root)')
+class StalledMountExitTests(unittest.TestCase):
+    """Step 28, second cycle, on the Pixel: phone list printed at 5.18 s but the
+    process lived until about 38 s, and SIGABRT did not end it.
+
+    The stand-in is a real FUSE mount whose server reads each request and never
+    answers, as sshfs does while its ssh link is dead. A thread that stats it waits
+    in the kernel, where not even SIGKILL ends the wait, and the process cannot
+    finish exiting until it does.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_the_stand_in_holds_a_process_with_a_stat_thread_open(self):
+        # Guards the stand-in itself: if this stops lingering, the test below proves nothing.
+        child = ('import os, sys, threading\n'
+                 't = threading.Thread(target=os.stat, args=(sys.argv[1],), daemon=True)\n'
+                 't.start(); t.join(0.3)\n'
+                 'print("printed", t.is_alive(), flush=True)\n')
+        with StalledFuse(self.root, hold=4) as fuse:
+            started = time.monotonic()
+            result = subprocess.run([sys.executable, '-c', child, str(fuse.point)],
+                                    capture_output=True, text=True, timeout=30)
+            took = time.monotonic() - started
+        self.assertEqual(result.stdout.strip(), 'printed True')
+        self.assertGreater(took, 3.0, 'the stand-in did not stall a stat thread')
+
+    def test_phone_list_exits_at_once_on_a_mount_that_does_not_answer(self):
+        with StalledFuse(self.root, hold=30) as fuse:
+            state = self.root / 'kdeconnect.json'
+            state.write_text(json.dumps({'daemon': True, 'devices': {DEVICE: {
+                'name': NAME, 'mount_point': str(fuse.point), 'mounted': True}}}))
+            os.chmod(FAKE_BUSCTL, 0o755)
+            env = dict(os.environ, ERAWAN_BUSCTL=str(FAKE_BUSCTL),
+                       FAKE_KDECONNECT_STATE=str(state), ERAWAN_ADB=str(self.root / 'no-adb'),
+                       ERAWAN_COORDINATOR_CLI='')
+            started = time.monotonic()
+            result = subprocess.run([str(ERAWAN), 'phone', 'list'], capture_output=True,
+                                    text=True, env=env, timeout=60, stdin=subprocess.DEVNULL)
+            took = time.monotonic() - started
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('but the mount does not answer (a backup job remounts it)', result.stdout)
+        self.assertLess(took, kde.STAT_TIMEOUT + 3.0,
+                        f'phone list took {took:.1f} s against a 30 s stall: something '
+                        'waited for the stalled stat after printing')
+
+
+class StatChildTests(unittest.TestCase):
+    """The mount's root is stat'ed in a child process that is abandoned on timeout."""
+
+    def test_answers_for_a_folder_a_file_and_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / 'file').write_text('x')
+            self.assertIs(kde._is_dir_within(folder, 5.0), True)
+            self.assertIs(kde._is_dir_within(folder / 'file', 5.0), False)
+            self.assertIs(kde._is_dir_within(folder / 'missing', 5.0), False)
+
+    def test_a_stat_that_blocks_30_s_is_killed_abandoned_and_reaped_later(self):
+        sleeper = (sys.executable, '-c', 'import time; time.sleep(30)')
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(kde, 'STAT_COMMAND', sleeper), \
+             warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            started = time.monotonic()
+            self.assertIsNone(kde._is_dir_within(directory, 0.3))
+            self.assertLess(time.monotonic() - started, 0.3 + 2.0)
+            self.assertEqual(len(kde._abandoned), 1)
+            pid = kde._abandoned[0]
+        self.assertEqual([str(item.message) for item in caught], [])
+        # The kill ends this stand-in at once (on a dead sshfs, when sshfs gives up).
+        # Wait for that without reaping it, then the next stat must reap it.
+        handle = os.pidfd_open(pid)
+        try:
+            waiter = select.poll()
+            waiter.register(handle, select.POLLIN)
+            self.assertTrue(waiter.poll(5000), 'the killed stat child did not end')
+        finally:
+            os.close(handle)
+        self.assertEqual(Path(f'/proc/{pid}/stat').read_text().split(') ')[1][0], 'Z')
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertIs(kde._is_dir_within(directory, 5.0), True)
+        self.assertEqual(kde._abandoned, [])
+        self.assertFalse(Path(f'/proc/{pid}').exists())
 
 
 class KdeConnectJobTests(unittest.TestCase):

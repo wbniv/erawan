@@ -219,10 +219,31 @@ sequenceDiagram
 ```
 
 **Design.**
-- **Bounded stat.** `is_live()` becomes `mount_state()` == `live`. The stat runs in a daemon thread and is waited for with `STAT_TIMEOUT` (5&nbsp;s: a healthy root answers from cache in microseconds, or in one SFTP round trip). A stat that doesn't answer is left behind, never joined: Python can't cancel a FUSE wait, and the thread ends when sshfs gives up or the process exits. States: `live`, `dead` (listed, stat fails), `stalled` (listed, no answer), `absent` (not listed). This also bounds `mount()` and the batch checks of a running job, which share `is_live()`.
+- **Bounded stat.** `is_live()` becomes `mount_state()` == `live`. The stat runs in a **child process** (`STAT_COMMAND`, `python3 -I -S -c`, exit 0 for a directory), started with `posix_spawn` with its standard streams on `/dev/null`, and waited for through a pidfd for at most `STAT_TIMEOUT` (5&nbsp;s: a healthy root answers from cache in microseconds, or in one SFTP round trip). A child that hasn't answered is sent `SIGKILL`, which takes effect only when its kernel wait ends, and is abandoned: never waited for, only reaped by a later stat once it has ended. So `phone list` exits as soon as it has printed, and the child ends when sshfs gives up. States: `live`, `dead` (listed, stat fails), `stalled` (listed, no answer), `absent` (not listed). This also bounds `mount()` and the batch checks of a running job, which share `is_live()`. (Changed 2026‑12‑04 after step 28's second cycle: the first version ran the stat in a daemon thread, and that thread kept the process alive after it had printed. See *Why the process lingered* below.)
+- **Why the process lingered (step 28, second cycle): the abandoned stat thread, proven with a real FUSE mount.** Once a FUSE server has read a request, the kernel waits for the answer and not even `SIGKILL` ends that wait (`request_wait_answer` in `fs/fuse/dev.c`). A process can't finish exiting while one of its threads is in that wait. The stand‑in is `tests/fixtures/stall_fuse.py`, a FUSE filesystem mounted without root through the setuid `fusermount3` as sshfs is. It answers INIT, then holds every request unanswered for a set time, as sshfs does while its ssh link is dead. Against it, a process whose daemon thread stat'ed the mount printed at 0.53&nbsp;s and exited only when the 8&nbsp;s hold ended (8.04&nbsp;s). After `SIGKILL` at 2&nbsp;s its main thread was a zombie (`Z`) while the stat thread stayed in uninterruptible sleep (`D`), and it was gone only at 8.03&nbsp;s. That is the Pixel's "SIGABRT did not end it". The whole `erawan phone list` with a fake daemon and that mount (30&nbsp;s hold): before, it printed at 6.28&nbsp;s and exited at **31.32&nbsp;s**; with the child process it printed at 6.12&nbsp;s and exited at **6.36&nbsp;s**. (The extra second over the Pixel's 5.18&nbsp;s is this machine's own start‑up cost: the same command with no stall takes about 2&nbsp;s here, from the fake busctl's Python start‑ups.) No probe ran and busctl was a fake, so neither the probe nor busctl children kept the process alive. Regression tests: `StalledMountExitTests` (skipped where there is no `/dev/fuse` or `fusermount3`), which also checks that the stand‑in still holds a stat thread, and `StatChildTests` (a stand‑in stat that sleeps 30&nbsp;s is killed, abandoned without a `ResourceWarning`, and reaped by the next stat). Reads of files through the mount during a backup (`kdeconnect_transport.fetch`) run on the main thread, so a dead mount can stall a running job until sshfs gives up, but it can't hold a finished process open.
 - **Overall deadline.** `phones()` runs within `DOCTOR_DEADLINE` (10&nbsp;s). A healthy listing takes about 1&nbsp;s; 10&nbsp;s leaves room for one stalled mount (5&nbsp;s) and one probe (2&nbsp;×&nbsp;1&nbsp;s), and is the usual limit for keeping a person's attention on a command that is working. A context variable holds the end time, and every busctl call (its `--timeout` and the wait for it), the stat and the probe are cut to what is left. Running out raises `DoctorDeadline`, which no per‑call handler catches; the section keeps the phones already checked and ends with *"note: KDE Connect was too slow: the check stopped after 10 seconds, so this list may be incomplete"*, without the "install KDE Connect" or "No phone paired" lines. The adb section keeps its own per‑call timeouts.
 - **Probe for a reachable phone.** The probe runs whenever there is a known address (from the KDE Connect mount row) and the mount isn't live: the daemon calls the phone unreachable, or still calls it reachable while the mount is `dead` or `stalled`. A live mount is never probed, and an unreachable phone's leftover mount is never stat'ed. A `local` verdict means `firewall`, with the same advice, whatever the daemon says. A reachable phone with no mount row has no address, so it gets no probe and still shows as "not mounted": the limit is that KDE Connect reports no address over D‑Bus.
 - **No stale mount error.** The doctor no longer reads `getMountError`. The doctor never mounts, so it can't know whether a mount attempt failed, and the daemon's value outlives a later good mount. `mount()` already puts the error into its `PhoneUnavailable` when `mountAndWait` fails, which is the only place it is shown now.
+
+```mermaid
+sequenceDiagram
+    participant E as erawan phone list
+    participant C as stat child (python3 -I -S)
+    participant K as kernel FUSE
+    participant S as sshfs, link dead
+    E->>C: posix_spawn, streams on /dev/null
+    C->>K: stat(mount root)
+    K->>S: GETATTR (read, never answered)
+    Note over E: waits on the child's pidfd, at most 5 s
+    E->>C: SIGKILL (pending until the kernel wait ends)
+    Note over E: prints the report, exits at once:<br/>nothing waits for the child
+    Note over C,S: about 30 s later ssh gives up
+    S-->>K: EIO
+    K-->>C: the wait ends, SIGKILL takes effect
+    Note over C: reaped by init (or by a later stat in a long job)
+```
+
+**Rejected, for the lingering process:** ending with `os._exit()` after printing. The kernel can't finish the process's exit either while a thread is in the FUSE wait, so only a stat outside the process helps.
 
 **Rejected:** running all of `phones()` in a worker thread and abandoning it at the deadline. It would leave busctl children and a stuck thread running while `phone list` went on, and lose the phones already checked; passing the deadline down keeps every call bounded and keeps partial results. Also rejected, for the mount error: recording Erawan's own failed mounts in a state file for the doctor to show. That would mean plumbing in the backup path (out of scope here), and the job's own failure message already carries the error.
 
@@ -235,7 +256,7 @@ flowchart TD
     r -- yes --> sftp{hasPlugin<br/>kdeconnect_sftp?}
     sftp -- no --> nosftp[no-sftp]
     sftp -- yes --> mp2[mountPoint, then the mount table row]
-    mp2 --> st{stat of the mount root<br/>within 5 s, in a daemon thread}
+    mp2 --> st{stat of the mount root<br/>within 5 s, in a child process<br/>killed and abandoned if late}
     st -- answers --> live[reachable: mounted at ...<br/>never probed]
     st -- fails --> addr{address<br/>known?}
     st -- no answer --> addr
@@ -1202,3 +1223,21 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     ```text
     $ ERAWAN_QUICKSHARE=$S/qs-patched-venv/bin/quickshare erawan phone receive /dev/shm/qs-drop --yes --once --max-bytes 2GiB --timeout 900 --job qs-step29; echo "exit=$?"
     ```
+
+30. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 28 again, with the stat moved into an abandoned child process (*Bounded stat* and *Why the process lingered*, under Design notes). Numbered after step 29 so every number stays. The wrapper is [`timed_list.py`](2026-12-02-android-phone-endpoints/timed_list.py), kept beside this plan (the copy used in step 28 lived in a scratch folder). It prints each line of `erawan phone list` with its elapsed time, then the exit time. Expected, on every run while the kernel still lists the phone's mount row: the firewall is named (`✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`) at about 5&nbsp;s, and the `exit=0` line follows within a second or two. There is no "still running at 20 s" line. Once the row has gone, the plain `unreachable` advice is expected, as in step 28's runs 2 and 3: record which runs still had the row.
+
+    ```text
+    $ ID=3c0ced8d48eb48be817773b3034137a7; PHONE=192.168.4.35
+    # only if the daemon lists the phone unreachable although it is on the Wi-Fi (as in step 28):
+    $ busctl --user --auto-start=no call org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon forceOnNetworkChange
+    $ busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp mountAndWait
+    $ pkexec sh -c "nft add table inet erawan_step18 && nft add chain inet erawan_step18 out '{ type filter hook output priority 0; policy accept; }' && nft add rule inet erawan_step18 out ip daddr $PHONE reject"
+    $ cd ~/erawan; ulimit -c 0
+    $ grep -c "$ID" /proc/self/mountinfo; python3 docs/plans/2026-12-02-android-phone-endpoints/timed_list.py
+    $ grep -c "$ID" /proc/self/mountinfo; python3 docs/plans/2026-12-02-android-phone-endpoints/timed_list.py
+    $ grep -c "$ID" /proc/self/mountinfo; python3 docs/plans/2026-12-02-android-phone-endpoints/timed_list.py
+    $ pkexec nft delete table inet erawan_step18
+    $ pkexec nft list tables | grep -c erawan_step18
+    ```
+
+    Leave a few seconds between the three runs. `grep -c` prints the number of mount rows for the phone before each run, so each result can be read against it.

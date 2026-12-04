@@ -32,11 +32,12 @@ from pathlib import Path, PurePosixPath
 import re
 import select
 import shutil
+import signal
 import socket
 import stat
 import struct
 import subprocess
-import threading
+import sys
 import time
 
 from adb_endpoint import PhoneEndpointChanged, PhoneUnavailable, canonical
@@ -290,28 +291,55 @@ def mount_entry(mount_point) -> dict | None:
     return None
 
 
+# The stat of a mount root runs as this child: exit 0 for a directory, 3 for anything
+# else, 1 when stat fails. -I -S: no user site, no environment, nothing imported
+# beyond what the stat needs. Tests replace the command with a stand-in.
+STAT_COMMAND = (sys.executable, '-I', '-S', '-c',
+                'import os, stat, sys\n'
+                'sys.exit(0 if stat.S_ISDIR(os.stat(sys.argv[1]).st_mode) else 3)')
+_abandoned: list[int] = []  # stat children killed on timeout, reaped once they end
+
+
+def _reap_abandoned() -> None:
+    for pid in list(_abandoned):
+        try:
+            done, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            done = pid
+        if done:
+            _abandoned.remove(pid)
+
+
 def _is_dir_within(path, timeout: float) -> bool | None:
     """Whether ``path`` is a directory, or None when stat did not answer in ``timeout`` s.
 
-    A stat of a half-dead sshfs mount waits in the kernel until sshfs answers,
-    and Python cannot cancel it. So the stat runs in a daemon thread; one that
-    has not answered in time is left behind, never joined, and ends when sshfs
-    gives up or the process exits.
+    A stat of a half-dead sshfs mount waits in the kernel until sshfs answers.
+    Once sshfs has read the request, not even SIGKILL ends that wait, and a
+    process cannot finish exiting while one of its threads is in it: a stat
+    thread kept ``phone list`` alive for about 35 s after it had printed (plan
+    step 28). So the stat runs in a child process, with its standard streams on
+    /dev/null so that it holds no pipe of ours open. One that has not answered
+    in time is sent SIGKILL, which takes effect when the kernel wait ends, and
+    is abandoned: never waited for, only reaped by a later call when it has
+    ended. Erawan can then exit at once; the child ends with sshfs.
     """
-    answer = {}
-    done = threading.Event()
-
-    def worker():
-        try:
-            answer['dir'] = stat.S_ISDIR(os.stat(path).st_mode)
-        except OSError:
-            answer['dir'] = False
-        finally:
-            done.set()
-    threading.Thread(target=worker, name='erawan-mount-stat', daemon=True).start()
-    if not done.wait(timeout):  # a failure guard: the stat's own answer is the success path
-        return None
-    return answer['dir']
+    _reap_abandoned()
+    streams = [(os.POSIX_SPAWN_OPEN, fd, os.devnull, flags, 0)
+               for fd, flags in ((0, os.O_RDONLY), (1, os.O_WRONLY), (2, os.O_WRONLY))]
+    pid = os.posix_spawn(STAT_COMMAND[0], [*STAT_COMMAND, os.fspath(path)], os.environ,
+                         file_actions=streams)
+    handle = os.pidfd_open(pid)
+    try:
+        waiter = select.poll()
+        waiter.register(handle, select.POLLIN)  # readable once the child has ended
+        if not waiter.poll(max(0, math.ceil(timeout * 1000))):  # a failure guard only
+            signal.pidfd_send_signal(handle, signal.SIGKILL)
+            _abandoned.append(pid)
+            return None
+        _, status = os.waitpid(pid, 0)  # it has ended: this returns at once
+    finally:
+        os.close(handle)
+    return os.waitstatus_to_exitcode(status) == 0
 
 
 def mount_state(mount_point) -> str:
