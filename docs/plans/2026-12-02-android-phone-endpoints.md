@@ -462,6 +462,21 @@ None. No cloud resources. Everything runs on the local machine and the phone.
 
     **PASS** (2026‑12‑03) for the fixture; the torrents folder still holds 182 files.
 
+    **Rerun of steps 4, 5 and 7 on 2026‑12‑04** (Pixel on USB again, current code). The coordinator now manages this Pixel, so `phone list` shows it as `managed` and every job needs `--allow-managed 3A131FDJG005WF` (the run logs that it overrides the rule).
+
+    ```text
+    $ erawan backup plan adb://usb/storage/emulated/0/Download/torrents ~/tmp/phone-test --allow-managed 3A131FDJG005WF
+    PHONE	📱 Pixel 8 Pro 3A131FDJG005WF · adb over USB · ready · Android 17
+    COPY	182 files in 15 batches · 100 small files by adb exec-out tar, 82 by adb pull -a
+    $ adb -d shell "find /storage/emulated/0/Download/torrents -type f | wc -l"      → 182
+    $ erawan backup run adb://usb/storage/emulated/0/Download/erawan-fixture /dev/shm/adb-fixture-dest --allow-root-dest --allow-managed 3A131FDJG005WF
+    ✓ Verified 3 files from 📱 adb://usb/storage/emulated/0/Download/erawan-fixture (SHA-256 on the phone equals each copy). The phone was not modified.
+    run-exit=0
+    $ adb -d shell "rm -rf …/erawan-fixture"  → fixture removed; torrents folder still 182 files
+    ```
+
+    **PASS** again. Steps 2 and 3 (debugging off, then unauthorized) were run on 2026‑12‑03 and need a phone state that only the owner can set; they are not repeated.
+
 8. Unit tests for `adb_endpoint.split/normalize/join/parent` pass in the existing test suite.
 
     ```text
