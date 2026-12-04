@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Step 16's adb cross‑check passed too (2026‑12‑04). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Step 16's adb cross‑check passed too (2026‑12‑04). **Step 18's two defects and step 14's stale mount error fixed 2026‑12‑04** (a blocked stat of the half‑dead sshfs mount was the hang; see *Phone doctor: deadline, bounded stat, probe for a reachable phone* under Design notes). The rerun on the Pixel is step 28, PENDING. **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -68,7 +68,7 @@ A new endpoint, `kdeconnect://DEVICE/PATH`, names the phone by its KDE Connect n
 - **Long jobs:** it checks that mount before every batch and asks for a remount when the phone drops off Wi‑Fi. That fixes the "fragile on long jobs" problem.
 - **Verifying:** the phone's SFTP server is expected to offer no shell, which phase 1 should confirm. So copies are verified the way MTP copies will be, by hashing after the copy and re‑reading the staged file when in doubt. An include list or outside checksums, such as torrent piece hashes, make that a full proof.
 - **Restore preflight and partial files** (found 2026‑12‑03, first real run): reading through the KDE Connect mount as a local source, the restore preflight paused, because sshfs reports `Operation not supported` for extended attributes. The phone's shared storage keeps no ownership, modes or extended attributes, so the endpoint skips the preflight, as `adb://` does. The same run found Flud's hidden `.HASH.fludparts` partial‑piece file next to the episodes, so the phase 2 partial‑file guards also cover dot‑files ending in `.fludparts`, `.part` and `.!qB`.
-- **`erawan phone list`:** gains a KDE Connect section, showing each paired phone as reachable or not with one line of advice. An unreachable phone gets "open KDE Connect on the phone", or "blocked by this host's firewall" when a probe is rejected locally.
+- **`erawan phone list`:** gains a KDE Connect section, showing each paired phone as reachable or not with one line of advice. An unreachable phone gets "open KDE Connect on the phone", or "blocked by this host's firewall" when a probe is rejected locally. From 2026‑12‑04 the probe also runs for a phone the daemon still calls reachable while its mount is dead, and the whole check has a deadline: see *Phone doctor: deadline, bounded stat, probe for a reachable phone* under Design notes.
 
 ### No app and no developer mode: Erawan as a Quick Share receiver
 
@@ -192,6 +192,90 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 - **Copy.** Prefer `adb exec-out tar -c` per batch, streaming many small files at once; use `pull -a` for large files. Measure both in phase 1, since the 37 MB/s figure is for `pull -a` only.
 - **Source safety.** Same rule as remote and Docker sources: **never delete from the phone** until phase 3, and even then only as an explicit flag after full verification.
 - **Phone asleep.** adb keeps working with the screen off while USB is connected. Over Wi‑Fi, Android may drop Wireless debugging on sleep. That's a phase 5 problem.
+
+### Phone doctor: deadline, bounded stat, probe for a reachable phone
+
+Added 2026‑12‑04 for the TODO item "`erawan phone list` can hang on a dead KDE Connect mount, and names no firewall when the daemon still says reachable", from verification steps 14 and 18. Three defects: the first `phone list` with a reject rule for the phone ran past 60&nbsp;s; later calls showed `reachable … not mounted` with no firewall advice; and a stale `getMountError` gave a false "Fix, on the phone" hint.
+
+**Why it hung: the evidence supports a blocked `stat` of the half‑dead sshfs mount (hypothesis a).** Two hypotheses were tested with fakes, no phone and no daemon:
+- **(a) `is_live()` stat‑ing a half‑dead sshfs.** A stat of a FUSE mount waits in the kernel until the filesystem answers, and KDE Connect starts sshfs with `reconnect` and `ServerAliveInterval=30` (read from the installed `kdeconnect_sftp.so`). With every packet to the phone rejected, ssh notices only after three missed keepalives (ssh's default `ServerAliveCountMax`), about 90&nbsp;s. Reproduced on the old code by making `os.stat` of the mount point wait: `phones()` took exactly as long as the stat blocked (3.00&nbsp;s for 3&nbsp;s, 6.00&nbsp;s for 6&nbsp;s), so a 90&nbsp;s stall is a 90&nbsp;s `phone list`. Once ssh gives up, sshfs's reconnect fails at once (the rule makes `connect()` fail with `EPERM`) and the stat fails fast. That matches step 18's second call exactly: 1.2&nbsp;s, `mounted: False` and `address: 192.168.4.35`, so the kernel still listed the mount (the address comes from that row) while its root failed quickly.
+- **(b) slow busctl calls adding up.** Reproduced with a fake busctl that waits before answering: `phones()` takes calls × delay (5 calls: 2.77&nbsp;s at 0.5&nbsp;s each, 5.34&nbsp;s at 1&nbsp;s each). But a daemon that doesn't answer at all stops the old code after one call, at busctl's own 15&nbsp;s timeout (measured: 15.07&nbsp;s, 1 call, `problem: … Connection timed out`). So (b) could pass 60&nbsp;s only if the daemon answered at least four calls in 12 to 15&nbsp;s each without ever timing out. The calls involved (`deviceNames`, the device properties, `hasPlugin`, `mountPoint`) are local getters that need no phone round trip. In step 18, `isMounted` answered just before the hang, and every later call took 1.2&nbsp;s in total with the same daemon state and the rule still in place.
+- **Verdict:** (a) explains the hang and the timings around it; (b) was not observed and is implausible. It isn't strictly disproven, because the first call's per‑call timings weren't recorded. The fix bounds both.
+
+```mermaid
+sequenceDiagram
+    participant E as erawan phone list
+    participant K as kernel FUSE
+    participant S as sshfs (started by kdeconnectd)
+    participant P as phone 192.168.4.35
+    Note over S,P: reject rule: every packet to the phone fails on this host
+    E->>K: stat(/run/user/1000/ID)
+    K->>S: GETATTR
+    S-xP: SFTP stat over the ssh channel
+    Note over S: ssh waits for keepalives:<br/>ServerAliveInterval=30, 3 missed, about 90 s
+    Note over E: before the fix, blocked here:<br/>killed by timeout 60 (exit 143)
+    S-->>K: error once ssh gives up (reconnect fails at once)
+    K-->>E: stat fails fast from now on: later calls 1.2 s, not mounted
+```
+
+**Design.**
+- **Bounded stat.** `is_live()` becomes `mount_state()` == `live`. The stat runs in a daemon thread and is waited for with `STAT_TIMEOUT` (5&nbsp;s: a healthy root answers from cache in microseconds, or in one SFTP round trip). A stat that doesn't answer is left behind, never joined: Python can't cancel a FUSE wait, and the thread ends when sshfs gives up or the process exits. States: `live`, `dead` (listed, stat fails), `stalled` (listed, no answer), `absent` (not listed). This also bounds `mount()` and the batch checks of a running job, which share `is_live()`.
+- **Overall deadline.** `phones()` runs within `DOCTOR_DEADLINE` (10&nbsp;s). A healthy listing takes about 1&nbsp;s; 10&nbsp;s leaves room for one stalled mount (5&nbsp;s) and one probe (2&nbsp;×&nbsp;1&nbsp;s), and is the usual limit for keeping a person's attention on a command that is working. A context variable holds the end time, and every busctl call (its `--timeout` and the wait for it), the stat and the probe are cut to what is left. Running out raises `DoctorDeadline`, which no per‑call handler catches; the section keeps the phones already checked and ends with *"note: KDE Connect was too slow: the check stopped after 10 seconds, so this list may be incomplete"*, without the "install KDE Connect" or "No phone paired" lines. The adb section keeps its own per‑call timeouts.
+- **Probe for a reachable phone.** The probe runs whenever there is a known address (from the KDE Connect mount row) and the mount isn't live: the daemon calls the phone unreachable, or still calls it reachable while the mount is `dead` or `stalled`. A live mount is never probed, and an unreachable phone's leftover mount is never stat'ed. A `local` verdict means `firewall`, with the same advice, whatever the daemon says. A reachable phone with no mount row has no address, so it gets no probe and still shows as "not mounted": the limit is that KDE Connect reports no address over D‑Bus.
+- **No stale mount error.** The doctor no longer reads `getMountError`. The doctor never mounts, so it can't know whether a mount attempt failed, and the daemon's value outlives a later good mount. `mount()` already puts the error into its `PhoneUnavailable` when `mountAndWait` fails, which is the only place it is shown now.
+
+**Rejected:** running all of `phones()` in a worker thread and abandoning it at the deadline. It would leave busctl children and a stuck thread running while `phone list` went on, and lose the phones already checked; passing the deadline down keeps every call bounded and keeps partial results. Also rejected, for the mount error: recording Erawan's own failed mounts in a state file for the doctor to show. That would mean plumbing in the backup path (out of scope here), and the job's own failure message already carries the error.
+
+```mermaid
+flowchart TD
+    start([phone list]) --> dl[deadline: now + 10 s<br/>every call, stat and probe cut to what is left]
+    dl --> names[deviceNames, then per phone:<br/>name, type, isPaired, isReachable]
+    names --> r{daemon says<br/>reachable?}
+    r -- no --> mp1[mountPoint, then the mount table row:<br/>address if listed, never stat'ed]
+    r -- yes --> sftp{hasPlugin<br/>kdeconnect_sftp?}
+    sftp -- no --> nosftp[no-sftp]
+    sftp -- yes --> mp2[mountPoint, then the mount table row]
+    mp2 --> st{stat of the mount root<br/>within 5 s, in a daemon thread}
+    st -- answers --> live[reachable: mounted at ...<br/>never probed]
+    st -- fails --> addr{address<br/>known?}
+    st -- no answer --> addr
+    mp1 --> addr
+    addr -- no --> plain[reachable: not mounted<br/>unreachable: both pieces of advice]
+    addr -- yes --> probe[probe TCP and UDP 1716<br/>at most 2 x 1 s]
+    probe -- local --> fw[firewall:<br/>Allow TCP and UDP 1714-1764]
+    probe -- remote or none --> keep[the daemon's state;<br/>a stalled mount says it does not answer]
+    dl -. time runs out .-> stop[note: KDE Connect was too slow,<br/>the list may be incomplete]
+```
+
+**What it prints** (fake daemon, real defaults, an sshfs stall of 90&nbsp;s simulated by a blocking `os.stat`). The visible surface is these terminal lines, shown here as captured rather than as a separate mockup:
+
+```text
+--- stalled sshfs, probe verdict local: phones() took 5.19 s
+📶 KDE Connect phones (Wi-Fi, no developer options)
+  ✗ firewall     Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                 Blocked by this host's firewall: a probe to 192.168.4.35 port 1716
+                 was rejected here (Operation not permitted).
+  Fix, on this computer:
+    Allow TCP and UDP 1714–1764 to and from 192.168.4.35 in its firewall.
+--- stalled sshfs, probe verdict none: phones() took 5.27 s
+📶 KDE Connect phones (Wi-Fi, no developer options)
+  ● reachable    Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                 mounted at /run/user/1000/mnt/3c0ced8d48eb48be817773b3034137a7,
+                 but the mount does not answer (a backup job remounts it)
+  Use it:
+    erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM' DEST
+--- 2 phones, daemon answers in 3.0 s: phones() took 10.00 s
+📶 KDE Connect phones (Wi-Fi, no developer options)
+  ● reachable    Phone 1  00000000000000000000000000000001
+                 not mounted (a backup job mounts it)
+  Use it:
+    erawan backup plan 'kdeconnect://Phone 1/storage/emulated/0/DCIM' DEST
+  note: KDE Connect was too slow: the check stopped after 10 seconds, so this list may be incomplete
+```
+
+**Tests** (`tests/test_kdeconnect_endpoint.py`, each written first and seen failing on the old code for its own reason): `DoctorDeadlineTests` covers a stat that never returns (old code: "phones() still running after 8 s"), the stalled‑mount line, `mount()` on a stat that never returns ("mount() still running after 8 s"), and a slow daemon across three phones (old code: still running after 8&nbsp;s; fixed: 1.51&nbsp;s against a 1.5&nbsp;s deadline). `PhoneDoctorTests` covers a reachable phone with a dead mount being probed and named (old code: "Expected 'probe' to be called once. Called 0 times."), a stale mount error never shown (old code: `getMountError` read), and a live mount never probed. The fake busctl gained a `delay` switch that honours `--timeout` like the real one. The real‑phone rerun is step 28.
+
+**Not changed:** the backup run, remount logic, `adb://`, Quick Share. One user‑visible loss: the doctor no longer prints the "All files access" fix line. A failed mount's message still contains *"Permissions missing: filesystem access"*, and the user guide explains it. Adding the fix line to `mount()`'s message would change the backup run's output, which is out of scope here.
 
 ## Docs
 
@@ -640,6 +724,25 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     $ sudo nft delete table inet erawan_probe_test
     ```
 
+28. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 18 again, with the fixes in *Phone doctor: deadline, bounded stat, probe for a reachable phone* (Design notes). Numbered after the phase 1c steps so their numbers stay. Expected: with the reject rule in place, every `phone list` returns within the KDE Connect deadline (10&nbsp;s for that section; the whole command well under 15&nbsp;s) and exits 0. While the kernel still lists the phone's mount row, each call shows `✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`. Once the row has gone, there is no address left to probe, so the plain advice is expected: record when that happens. After the rule is removed, the table is gone and the phone is `reachable` again.
+
+    ```text
+    $ ID=3c0ced8d48eb48be817773b3034137a7; PHONE=192.168.4.35
+    $ busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/$ID/sftp org.kde.kdeconnect.device.sftp mountAndWait
+    $ erawan phone list --json | python3 -c 'import json,sys; p=json.load(sys.stdin)["kdeconnect"]["phones"][0]; print(p["state"], p["mounted"], p["address"])'
+    $ pkexec sh -c "nft add table inet erawan_step18 && nft add chain inet erawan_step18 out '{ type filter hook output priority 0; policy accept; }' && nft add rule inet erawan_step18 out ip daddr $PHONE reject"
+    $ ping -c1 $PHONE
+    $ grep "$ID" /proc/self/mountinfo
+    $ time erawan phone list; echo "exit=$?"
+    $ time erawan phone list; echo "exit=$?"
+    $ erawan phone list --json | python3 -c 'import json,sys; k=json.load(sys.stdin)["kdeconnect"]; p=k["phones"][0]; print(p["state"], p["reachable"], p["mounted"], p["mount_stalled"], p["address"], p["probe"], k["timed_out"])'
+    $ grep "$ID" /proc/self/mountinfo
+    $ pkexec nft delete table inet erawan_step18
+    $ pkexec nft list tables | grep -c erawan_step18
+    $ ping -c2 $PHONE
+    $ erawan phone list; echo "exit=$?"
+    ```
+
 **Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.
 
 ## Verification (phase 1c: `erawan phone receive`)
@@ -859,9 +962,33 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     $ erawan phone receive /run/media/will/worktrees/qs-drop --once; echo "rerun-exit=$?"
     ```
 
-27. **PENDING (phone on Wi‑Fi).** Offers outside the policy are declined before any byte arrives: share a link from Chrome (declined: not a file), then a video with a 1&nbsp;MiB byte cap (declined: over `--max-bytes`). The phone shows the transfer as declined, and DEST stays empty.
+27. Offers outside the policy are declined before any byte arrives: share a link from Chrome (declined: not a file), then a video with a 1&nbsp;MiB byte cap (declined: over `--max-bytes`). The phone shows the transfer as declined, and DEST stays empty.
 
     ```text
     $ erawan phone receive /run/media/will/worktrees/qs-declined --max-bytes 1MiB; echo "exit=$?"
     $ ls -A /run/media/will/worktrees/qs-declined
     ```
+
+
+    Run 2026‑12‑04 09:32 to 09:33, VPN off, Pixel on the same Wi‑Fi. Deviations from the commands above: the destination was `/dev/shm/qs-declined` (nothing but `/` is mounted here), `--yes` was added so that the caps, not the missing terminal, make the decision, and the run was ended with Ctrl‑C after the second offer, so its exit status was not recorded. The video's file name is left out of this record.
+
+    ```text
+    $ erawan phone receive /dev/shm/qs-declined --yes --max-bytes 1MiB --timeout 900 --job qs-step27
+    📨 Offer from 192.168.4.35 · PIN 1291
+         (1 text or link item)
+    ✗ Declined: text and links are not files; Erawan receives files.
+    📨 Offer from 192.168.4.35 · PIN 3990
+         <video>.mkv   815.4 MB
+       1 file · 815.4 MB · 16.7 GB free on DEST
+    ✗ Declined: 815.4 MB is over --max-bytes 1MiB for this run (0 B accepted so far). Send fewer files at a time, or raise --max-bytes.
+    Stopping…
+    ✓ Received 0 files (0 B) in 0 transfers.
+    $ ls -A /dev/shm/qs-declined ; find /dev/shm/qs-declined -type f | wc -l
+    0
+    $ erawan backup status --job qs-step27
+    📲 Quick Share receive job · Complete
+      Filed     0 files (0 B) · last run 0 files (0 B)
+      Offers    2 declined · 0 files not filed
+    ```
+
+    **PASS.** A link from Chrome was declined as not a file, and an 815.4 MB video was declined against the 1 MiB cap before any byte arrived. The destination stayed empty (the staging folder was removed on stop). Not shown: the phone's own display of the declined transfers, which the person at the phone did not report.
