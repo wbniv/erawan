@@ -293,6 +293,17 @@ class ReceiveTests(ReceiveCase):
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'stopped')
         self.assert_clean_staging()
 
+    def test_once_keeps_waiting_after_one_offer_too_big_for_the_space_left(self):
+        # DEST has plenty of room, so a smaller offer can still pass: only a disk already
+        # below the floor ends --once.
+        self.RUN_GUARD = 10.0
+        self.CARD_FREE = 3 * 1024 ** 3
+        code = self.receive({'transfers': [
+            {'files': [{'name': 'big.bin', 'size': 2 * 1024 ** 3 + 1}]},
+            {'files': [{'name': 'a.txt', 'content': 'a'}]}]}, '--yes', '--once')
+        self.assertEqual((code, self.answers()), (0, ['n', 'y']), self.output + self.errors)
+        self.assertEqual(self.dest_names(), ['a.txt'])
+
     def test_without_once_a_space_decline_keeps_waiting(self):
         self.RUN_GUARD = 2.0
         self.CARD_FREE = 1024 ** 3 + 500

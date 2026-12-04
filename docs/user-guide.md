@@ -513,7 +513,7 @@ Send as many batches as you like. Press Ctrl‑C when you're done. `--once` stop
 - text and links, which are not files
 - a name that is really a path, such as `../../.ssh/authorized_keys`
 - more than `--max-files` (default 1,000) or `--max-bytes` (default 50&nbsp;GiB) in one run
-- anything that would leave less than 1&nbsp;GiB free on the destination. With `--once`, that ends the run with exit status 4 and the message "DEST has less than 1 GiB free: free some space, then run this again.", because the next offer would be declined too. Other declines (a name, text, `--max-bytes`) keep waiting.
+- anything that would leave less than 1&nbsp;GiB free on the destination. With `--once`, when DEST already has less than 1 GiB free, that ends the run with exit status 4 and the message "DEST has less than 1 GiB free: free some space, then run this again.", because the next offer would be declined too. An offer that is only too big for the space left, and other declines (a name, text, `--max-bytes`), keep waiting.
 
 While a transfer runs, Erawan stops it if the phone sends more than it announced, or if the disk is nearly full.
 

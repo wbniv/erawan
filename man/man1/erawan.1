@@ -704,7 +704,7 @@ run; its rerun hints include it.
 The job (--job, or one chosen from DEST) keeps job.json,
 status.json, events.jsonl, offers.json and received.json in its state directory;
 backup status shows it. --once stops after the first accepted transfer ends, or (exit 4) when an offer
-is declined for leaving less than 1 GiB free on DEST, since later offers would be
+is declined while DEST already has less than 1 GiB free, since later offers would be
 declined too; other declines keep waiting;
 --timeout SECONDS exits 1 if no offer arrives. Exit status: 0 normal stop, 1 no
 offer before --timeout or a file not filed, 2 usage error or no helper, 4 a

@@ -264,7 +264,9 @@ class Receiver:
                     'at a time, or raise --max-bytes')
         free = free_bytes(self.dest)
         if free - offer.total < FREE_FLOOR:
-            self.space_declined = True
+            # Only a disk already below the floor ends --once: then no later offer can pass.
+            # A single offer that is merely too big for the space left does not.
+            self.space_declined = free < FREE_FLOOR
             return (f'{human(offer.total)} would leave less than 1 GiB free on DEST '
                     f'({human(free)} free)')
         return None
@@ -707,8 +709,8 @@ def run(args, state, dest, helper):
                     elif not session.stopping:
                         receiver.say('  Waiting for the next transfer… Ctrl-C stops.')
                 elif isinstance(event, Answered):
-                    # The helper has read the decline. Below the floor every later offer is
-                    # declined too, so --once ends here instead of waiting for them.
+                    # The helper has read the decline. With DEST already below the floor every
+                    # later offer is declined too, so --once ends here instead of waiting.
                     if args.once and receiver.space_declined and not session.stopping:
                         receiver.stop_reason = 'DEST has less than 1 GiB free'
                         receiver.warn('✗ DEST has less than 1 GiB free: free some space, then '
