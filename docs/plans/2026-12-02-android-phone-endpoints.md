@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Still PENDING: the adb cross‑check in step 16 (Pixel on USB) and step 18 (root). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Still PENDING: the adb cross‑check in step 16 (Pixel on USB). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -595,7 +595,26 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
 
     **PASS.** The run stopped with the advice and without deleting anything, the same command finished, and all 1,036 copies equal the bytes the mount serves. Not captured: the exit code of the second attempt's stop (the run was started with `nohup`; the log shows the message). The adb cross‑check that those bytes equal what the phone stores is still PENDING (step 16).
 
-18. **PENDING (Pixel on Wi‑Fi, mounted first, and root).** A local reject rule is named as this host's firewall. Mount the phone (step 15), add a reject rule for its address, check `phone list`, then remove the rule. Record whether the daemon kept the stale mount row (then `firewall` is expected) or unmounted it (then there is no address, no probe, and the plain `unreachable` advice is expected).
+18. A local reject rule is named as this host's firewall. Mount the phone (step 15), add a reject rule for its address, check `phone list`, then remove the rule. Record whether the daemon kept the stale mount row (then `firewall` is expected) or unmounted it (then there is no address, no probe, and the plain `unreachable` advice is expected). Run 2026‑12‑04, VPN off, root through `pkexec` (`sudo` has no terminal in the agent's shell).
+
+    ```text
+    $ busctl … sftp mountAndWait  → b true ; phone list --json → 'state': 'reachable', 'mounted': True, 'address': '192.168.4.35'
+    $ pkexec sh -c "nft add table inet erawan_step18 && nft add chain inet erawan_step18 out '{ type filter hook output priority 0; }' && nft add rule inet erawan_step18 out ip daddr 192.168.4.35 reject"
+    $ ping -c1 192.168.4.35        → 1 packets transmitted, 0 received, +1 errors, 100% packet loss
+    $ busctl … sftp isMounted      → b true          (the daemon kept its mount row, and kept it for the next 2 minutes)
+    $ erawan phone list            (first call, 60 s limit)  → Terminated, exit 143: it HUNG
+    $ erawan phone list --json     → 'state': 'reachable', 'mounted': False, 'address': '192.168.4.35', 'probe': None
+    $ erawan phone list            → ● reachable  Pixel 8 Pro … not mounted (a backup job mounts it)   (1.2 s)
+    $ (poll every 10 s for 2 minutes)  → still 'reachable', never 'unreachable', never 'firewall'
+    $ python3 -c "import kdeconnect_endpoint as k; print(k.probe('192.168.4.35'))"
+    {'address': '192.168.4.35', 'port': 1716, 'verdict': 'local', 'detail': 'Operation not permitted'}
+    $ pkexec nft delete table inet erawan_step18 ; ping -c2 192.168.4.35 → 2 received ; table gone
+    ```
+
+    **PARTLY PASS.** The probe itself names the rule (`verdict: local`, EPERM), so detection works. But in this scenario `phone list` never printed the firewall advice: the daemon kept reporting the phone reachable for 2 minutes with the rule in place, and the probe only runs for an unreachable phone. Two defects found, neither fixed:
+
+    1. **`phone list` hung for over 60 s** on its first call while the kernel still listed the now‑dead sshfs mount. The likeliest cause is `is_live()` (`os.stat` of the mount root blocking on a half‑dead sshfs); not proven, because the same call took 1.2 s once the kernel row had gone. A bounded stat would fix it.
+    2. **A reachable phone that this host's firewall blocks is shown as `reachable … not mounted (a backup job mounts it)`**, with no firewall advice; the job then fails at mount time. The probe should also run when the daemon says reachable but there is a known address and the mount is not live.
 
     ```text
     $ PHONE=192.168.4.35
