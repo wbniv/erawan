@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14 to 18 need the Pixel on Wi‑Fi (and step 18 root) and are PENDING. **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Still PENDING: the adb cross‑check in step 16 (Pixel on USB) and step 18 (root). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -552,14 +552,48 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
 
     **PASS (Wi‑Fi half).** All three copies equal the bytes read through the mount, and the phone's listing is unchanged. **Not yet shown:** that those bytes equal what is stored on the phone; that needs `sha256sum` over adb with the Pixel on USB (adb is not on this machine's PATH, and the coordinator lists the Pixel, so the cross‑check needs `--allow-managed` or `ERAWAN_COORDINATOR_CLI=`).
 
-**Condition found afterwards (2026‑12‑04): the Pixel had a VPN on during steps 14 to 17.** The computer had none (`ip -br addr` shows only `wlp0s20f3` 192.168.4.25 and a down `docker0`; `ip route get 192.168.4.35` goes straight out `wlp0s20f3`). The phone's own VPN routing was not inspected, and how KDE Connect reached the phone through it is unexplained. The results above are real, but they do not show the plain home‑Wi‑Fi case this feature is for, so steps 14 to 17 are **to be rerun with the VPN off on the phone**. Step 17's first attempt (Wi‑Fi off mid‑run) also ran under it; it found the unhandled timeout fixed in `0bd89c8`.
+**Condition found afterwards (2026‑12‑04): the Pixel had a VPN on during the first runs of steps 14 to 17.** The computer had none (`ip -br addr` shows only `wlp0s20f3` 192.168.4.25 and a down `docker0`; `ip route get 192.168.4.35` goes straight out `wlp0s20f3`). The phone's own VPN routing was not inspected, and how KDE Connect reached the phone through it is unexplained. Steps 14 to 16 (Wi‑Fi half) were rerun with the VPN off:
 
-17. **PENDING (Pixel on Wi‑Fi).** A dropped connection remounts or stops cleanly: start a run of a folder of a few hundred MB, switch Wi‑Fi off on the phone during a batch, switch it back on. The run either remounts and finishes (`mountAndWait` again) or stops with exit 4 and "Open KDE Connect on the phone"; rerunning the same command finishes, and every copy's SHA‑256 matches step 16's method.
+```text
+$ busctl ... sftp unmount; busctl ... sftp isMounted
+b false
+$ erawan phone list       → ● reachable  Pixel 8 Pro  …  not mounted (a backup job mounts it); exit=0
+$ erawan phone list --json → 'state': 'reachable', 'mounted': False, 'mount_error': None
+$ busctl ... sftp isMounted
+b false
+$ erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Documents' ~/tmp/kde-test --limit 0
+COPY_OR_SKIP  3 files  820,489 source bytes ; exit=0       (find through the mount: 3)
+$ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --state-dir <scratch>
+✓ Verified 3 files … The phone was not modified.  exit=0
+(sha256sum of the three copies equals sha256sum through the mount: df50c603…, 0a2399ab…, e3b0c442…; listing still 3 files)
+```
+
+**PASS** (steps 14, 15 and the Wi‑Fi half of 16, VPN off).
+
+17. A dropped connection stops cleanly or remounts; rerunning the same command finishes, and every copy's SHA‑256 matches. Run 2026‑12‑04 on `Pictures/Screenshots` (1,036 files, 509 MB) to a tmpfs destination, Wi‑Fi switched off on the phone mid‑run for about 20 seconds.
+
+    **First attempt (VPN on): FAIL, found a bug.** The daemon answered `KDE Connect org.kde.kdeconnect.device.sftp failed: Call failed: Connection timed out`. It escaped `mount()` as a bare `RuntimeError`: argparse‑style usage dump, exit 2, no advice. Fixed in `0bd89c8` (`mount()` turns a failed daemon call into `PhoneUnavailable`; regression test `test_a_daemon_call_that_times_out_mid_run_is_the_phone_being_away`, using a new `call_fails` switch in the fake busctl). A rerun while the phone was still away then printed the clean message and `exit=4`.
+
+    **Second attempt (VPN off, after the fix):**
 
     ```text
-    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM/Camera' /run/media/will/worktrees/erawan-kde-drop --state-dir ~/tmp/kde-drop; echo "run-exit=$?"
-    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM/Camera' /run/media/will/worktrees/erawan-kde-drop --state-dir ~/tmp/kde-drop; echo "rerun-exit=$?"
+    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Pictures/Screenshots' /dev/shm/erawan-kde-drop --state-dir <scratch>
+    (Wi‑Fi off on the phone for about 20 s, then on; the run stopped at 08:54:26)
+    ✗ … KDE Connect lost the phone (… Call failed: Connection timed out): open KDE Connect on the phone, on the same Wi-Fi, and rerun the same command
+      Nothing was deleted. 320 files copied and verified so far.
+      Open KDE Connect on the phone, on the same Wi-Fi (erawan phone list), and resume:
+        erawan backup run kdeconnect://Pixel 8 Pro/storage/emulated/0/Pictures/Screenshots "/dev/shm/erawan-kde-drop" --job kde-drop-state
+    (phone back on Wi‑Fi at once; KDE Connect listed it again a few minutes later)
+    $ erawan backup run … (same command)
+    ✓ Verified 1,036 files from 📱 kdeconnect://Pixel 8 Pro/storage/emulated/0/Pictures/Screenshots (SHA-256 of each copy equals the SHA-256 of the bytes read through KDE Connect). The phone was not modified.
+    exit=0
+    $ sha256sum of every copy vs every file read through the mount, sorted, diffed
+    IDENTICAL: 1036 files
+    $ find "$MOUNT/Pictures/Screenshots" -type f | wc -l
+    1036
     ```
+
+    **PASS.** The run stopped with the advice and without deleting anything, the same command finished, and all 1,036 copies equal the bytes the mount serves. Not captured: the exit code of the second attempt's stop (the run was started with `nohup`; the log shows the message). The adb cross‑check that those bytes equal what the phone stores is still PENDING (step 16).
 
 18. **PENDING (Pixel on Wi‑Fi, mounted first, and root).** A local reject rule is named as this host's firewall. Mount the phone (step 15), add a reject rule for its address, check `phone list`, then remove the rule. Record whether the daemon kept the stale mount row (then `firewall` is expected) or unmounted it (then there is no address, no probe, and the plain `unreachable` advice is expected).
 
