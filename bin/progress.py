@@ -353,6 +353,7 @@ def route_lines(status):
                         '💾' if Path(destination).is_absolute() else '☁')
     source_icon = ('🐳' if is_docker(source) else
                    '📱' if is_adb(source) or is_kdeconnect(source) else
+                   '📲' if status.get('transport') == 'quickshare' else
                    '☁' if status.get('drive_docs') else '📁')
     if is_adb(source) and status.get('phone_serial'):
         source += f" · {status.get('phone_model') or 'Android phone'} {status['phone_serial']}"
@@ -646,6 +647,8 @@ def scope_is_stale(state):
         return False
     try:
         status = json.loads((state / 'status.json').read_text())
+        if status.get('transport') == 'quickshare':
+            return False  # a receive job has no catalog, so no scope to calculate
         return scope_snapshot(state, status) is None
     except (OSError, ValueError):
         return False
@@ -663,6 +666,44 @@ def refresh_scope(state, wait=False):
         return subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
 
 
+RECEIVE_PHASES = {'starting': 'Starting', 'waiting': 'Waiting for the phone',
+                  'offer': 'Offer waiting for an answer', 'receiving': 'Receiving',
+                  'filing': 'Filing', 'complete': 'Complete', 'stopped': 'Stopped'}
+
+
+def receive_display(state, status):
+    """A Quick Share receive job (erawan phone receive): no catalog, no batches."""
+    try:
+        received = json.loads((state / 'received.json').read_text())
+    except (OSError, ValueError):
+        received = {}
+    phase = status.get('phase', 'unknown')
+    running = phase not in ('complete', 'stopped') and BACKUP.job_is_active(state)
+    total = sum(record.get('size', 0) for record in received.values())
+
+    def files(count):
+        return f"{count:,} file{'s' if count != 1 else ''}"
+    lines = [f"📲 Quick Share receive job · {RECEIVE_PHASES.get(phase, phase)}"
+             f"{'' if running or phase in ('complete', 'stopped') else ' (not running)'}",
+             f"  Into      {status.get('destination', 'unknown destination')}",
+             f"  Filed     {files(len(received))} ({size_text(total)}) · last run "
+             f"{files(status.get('run_received_files', 0))} "
+             f"({size_text(status.get('run_received_bytes', 0))})",
+             f"  Offers    {status.get('declined_offers', 0):,} declined · "
+             f"{files(status.get('rejected_files', 0))} not filed",
+             f"  Checked   SHA-256 on receipt"
+             f"{' and against --expect-sha256' if status.get('verification_mode') == 'receipt+expected' else ''}"
+             ' (the phone cannot be asked for a hash)',
+             f"  Helper    {status.get('helper', 'unknown')}"
+             f"{' · listening on ' + status['listening'] if running and status.get('listening') else ''}"]
+    latest = sorted(received.items(), key=lambda item: item[1].get('received', ''))[-5:]
+    if latest:
+        lines.append('  Latest    ' + ', '.join(name for name, _ in latest))
+    if status.get('updated'):
+        lines.append(f"  Updated   {status['updated']}")
+    return '\n'.join(lines)
+
+
 def display(state, folder_summary=None):
     if (state / 'catalog-adoption.json').exists():
         return 'Catalog adoption was interrupted; run backup rescan or backup run to recover it.'
@@ -670,6 +711,8 @@ def display(state, folder_summary=None):
     if not status_path.exists():
         return 'No backup status yet. Start a job with: erawan backup run --help'
     status = json.loads(status_path.read_text())
+    if status.get('transport') == 'quickshare':
+        return receive_display(state, status)
     phase = status.get('phase', 'unknown')
     total = status.get('catalog_total') or 0
     index = status.get('catalog_index') or 0
