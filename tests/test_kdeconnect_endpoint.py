@@ -365,6 +365,7 @@ class PhoneDoctorTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('○ unreachable', output)
         self.assertIn('Open KDE Connect, on the same Wi-Fi as this computer.', output)
+        self.assertIn('kdeconnect-cli --refresh', output)
         self.assertIn('TCP and UDP 1714–1764', output)
 
     def test_unreachable_with_a_known_address_reports_the_probe(self):

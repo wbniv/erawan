@@ -138,6 +138,9 @@ def kdeconnect_lines(phone):
         lines += [INDENT + 'Paired, but not reachable now.',
                   '  Fix, on the phone:',
                   '    Open KDE Connect, on the same Wi-Fi as this computer.',
+                  '  Phone on the same Wi-Fi but still unreachable? On this computer, ask KDE '
+                  'Connect to look again:',
+                  '    kdeconnect-cli --refresh',
                   '  Still unreachable? This host\'s firewall must let TCP and UDP '
                   f'{kdeconnect_endpoint.PORTS} through, both ways.']
         if phone.get('probe'):
