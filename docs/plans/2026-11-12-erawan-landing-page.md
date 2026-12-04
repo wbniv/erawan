@@ -225,7 +225,7 @@ Design review follows the shared [Alan Cooper filter](/home/will/docs/howtos/ala
 Publication verified: indri.studio `v0.1.305` (`7d443f2`), with connectivity second and the wizard third. The live A4 SHA-256 matches the source PDF from `c0f5570`. Site tests, production build, desktop/mobile checks and CLI help smoke checks passed. Full `python3 -m pytest -q tests` validation remains incomplete: the sandboxed run reported a failure and was interrupted; the rerun outside the sandbox reported a failure and terminated with exit 143 around 23%, without a final failure report. No full-suite pass is claimed.
 
 
-### Follow-up: full CLI verification PASS — 2026-12-05
+### Full CLI verification PASS — 2026-12-05
 
 - [x] Re-ran every collected test with `python3 -m pytest -q tests -x --tb=short -o faulthandler_timeout=45`: **662 passed, 14 skipped, 218 subtests passed**, exit 0, in 784.41 seconds. Live backends stayed disabled. The diagnostic flags stop on a first failure and dump a stalled test’s stack; they do not omit collected tests.
 - [x] The previously cached phone test and the Drive upload-limit retry test also passed individually. Removed the stale local pytest failure entry for a deleted Drive test. The earlier failure and termination did not reproduce; their cause remains unproven. No application-code change was warranted.
