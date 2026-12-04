@@ -313,7 +313,7 @@ Docker sources retain their files; `--delete-source-after-verify` is unavailable
 
 ### Android phone paths
 
-An Android phone can be a backup **source** over USB, through `adb`, or over Wi‑Fi through KDE Connect (`kdeconnect://`, [below](#phone-over-wifi-kde-connect)), which needs no developer options. Over USB, write the folder as `adb://SERIAL/absolute/path`, or as `adb://usb/absolute/path` for the only phone that is ready on USB. Run `erawan phone list` first: it shows each phone's state and the one step that makes it ready.
+An Android phone can be a backup **source** over USB, through `adb`, or over Wi‑Fi through KDE Connect (`kdeconnect://`, [below](#phone-over-wifi-kde-connect)), which needs no developer options. A phone with no app at all can still send files with Quick Share to `erawan phone receive` ([below](#phone-without-an-app-quick-share)). Over USB, write the folder as `adb://SERIAL/absolute/path`, or as `adb://usb/absolute/path` for the only phone that is ready on USB. Run `erawan phone list` first: it shows each phone's state and the one step that makes it ready.
 
 ```sh
 erawan phone list
@@ -443,6 +443,103 @@ erawan backup run "$SRC" /run/media/you/card/phone-downloads --job phone-downloa
 The restore preflight can't read extended attributes through the mount (`Operation not supported`), so it pauses the first run; the phone's shared storage keeps none, so `--accept-fidelity-loss` loses nothing. `--require-mount` stops the job if the mount goes away, rather than seeing an empty folder. This route verifies like any local source and doesn't remount on its own.
 
 **A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"* (a rule of that kind is what the `firewall` state in `phone list` looks for, when it knows the phone's address). From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works. The coordinator's hands‑off rule and `--allow-managed` apply to `adb://` only: KDE Connect doesn't share the adb connection the coordinator owns.
+
+#### Phone without an app (Quick Share)
+
+Every Android phone can already **send** files over Wi‑Fi with Quick Share, the "Share → Quick Share" button, with no app to install and no developer options. `erawan phone receive` makes this computer a Quick Share target while it runs, and files what the phone sends into a destination folder. The phone starts each transfer, so this suits "get these photos off the phone now", not scheduled backups. For those, use `kdeconnect://` or `adb://`.
+
+**One‑time setup on the computer.** Erawan doesn't speak Quick Share itself. A small, separately installed helper does: [quickshare-cli-py](https://github.com/adityatelange/quickshare-cli-py), open source under the MIT licence. Install it for your user. `uv` fetches the Python 3.10 it needs:
+
+```bash
+uv tool install git+https://github.com/adityatelange/quickshare-cli-py
+# or
+pipx install --python python3.10 git+https://github.com/adityatelange/quickshare-cli-py
+```
+
+If the `quickshare` command isn't on your `PATH`, set `ERAWAN_QUICKSHARE=/path/to/quickshare`. Without the helper, `erawan phone receive` prints these install lines, exits 2 and changes nothing; the rest of Erawan doesn't need it.
+
+**Receive.** Start the receiver with a destination folder on a mounted disk, the same rule as other phone jobs:
+
+```bash
+erawan phone receive /run/media/you/card/phone-photos
+```
+
+```text
+📲 Receiving with Quick Share as "Erawan on desktop"
+   job receive-to-phone-photos-3f2a9c41d0 · into /run/media/you/card/phone-photos
+   helper quickshare-cli-py · listening on 192.168.4.20:41237
+
+  On the phone: select the files, tap Share → Quick Share, and pick Erawan on desktop.
+  Quick Share visibility on the phone must include this computer (Everyone for 10 minutes is the simplest).
+  Waiting… Ctrl-C stops.
+```
+
+**On the phone:**
+1. Connect to the same Wi‑Fi as the computer.
+2. If the computer doesn't appear in step 4, open Settings → Google → Devices & sharing → Quick Share (the path varies by phone), and set **Who can share with you** to **Everyone** for 10 minutes.
+3. Open Photos or Files, and select the photos, videos or files to send.
+4. Tap **Share → Quick Share**, and pick **Erawan on HOST** (your computer's name).
+5. The phone shows a four‑digit PIN. Check that the computer shows the same PIN, then answer `y` at the computer.
+
+```text
+📨 Offer from 192.168.4.35 · PIN 4821
+     IMG_20261203_181502.jpg     4.1 MB
+     PXL_20261203_181733.mp4   402.6 MB
+   2 files · 406.7 MB · 912.4 GB free on DEST
+  Check that the phone shows the same PIN 4821.
+  Accept? [y/N] y
+⬇ Receiving 2 files, 406.7 MB, from 192.168.4.35…
+✓ Transfer finished: 2 files filed into /run/media/you/card/phone-photos
+  IMG_20261203_181502.jpg     4.1 MB  SHA-256 9b1c2f…e04a
+  PXL_20261203_181733.mp4   402.6 MB  SHA-256 51d0a3…aa17
+  Waiting for the next transfer… Ctrl-C stops.
+```
+
+Send as many batches as you like. Press Ctrl‑C when you're done. `--once` stops after the first transfer, and `--timeout SECONDS` gives up if nothing arrives in time.
+
+**The PIN is your protection.** While the receiver runs, any device on the same network can see "Erawan on HOST" and offer it files. Comparing the PIN makes sure the offer you accept is the one from your phone. `--yes` accepts offers without asking. Use it only on a network you trust, together with `--once` or `--timeout`.
+
+**What Erawan turns down on its own**, before any byte arrives:
+- text and links, which are not files
+- a name that is really a path, such as `../../.ssh/authorized_keys`
+- more than `--max-files` (default 1,000) or `--max-bytes` (default 50&nbsp;GiB) in one run
+- anything that would leave less than 1&nbsp;GiB free on the destination
+
+While a transfer runs, Erawan stops it if the phone sends more than it announced, or if the disk is nearly full.
+
+**Where files go.** The helper writes into `DEST/.erawan-partial/JOB/inbox`. A file moves into DEST only when it meets all of these:
+- It is a regular file, never a link.
+- Its name has no control characters and no path in it.
+- It has exactly the size the phone announced.
+- Its SHA‑256 has been taken.
+
+Nothing in DEST is ever replaced. If `photo.jpg` already exists with different contents, the new one becomes `photo (1).jpg`. If it's the same file again, it isn't filed twice.
+
+**What the check proves, and what it doesn't.** A phone with no app can't be asked for a hash. The SHA‑256 that Erawan records (in the job's `received.json` and `events.jsonl`) is taken **on receipt**. It proves what arrived and lets later checks catch damage on the disk. Quick Share encrypts and authenticates every piece in transit, so a file corrupted on the way is rejected. But nothing here proves the file equals the one stored on the phone: a gallery app can hand Quick Share a converted or stripped copy. For a full check, make a `sha256sum` list some other way and pass it as `--expect-sha256 FILE`. A listed file that doesn't match is held in `DEST/.erawan-partial/JOB/rejected/` instead of being filed.
+
+**If the phone drops off.** Quick Share can't resume a transfer. If the phone leaves Wi‑Fi, locks or cancels:
+- Erawan files the files that arrived complete and lists the ones that didn't.
+- With `--once`, it exits with status 4.
+- Run the same command again and send the missing files from the phone.
+
+Leftovers from a run that was killed are filed, or cleaned away, when the job next starts.
+
+**Exit status.**
+
+| Status | Meaning |
+|---|---|
+| 0 | Stopped normally, and every accepted file was filed |
+| 1 | No offer arrived before `--timeout`, or a file wasn't filed (wrong size, checksum mismatch, unsafe name) |
+| 2 | Usage error, or the helper is missing |
+| 4 | A transfer didn't finish. Run the command again and resend |
+
+**The job.** Like a backup job, a receive job has a name (`--job NAME`, or one chosen from DEST), lives in `~/.local/state/erawan/JOB`, and holds one destination. `erawan phone receive --job NAME` alone reuses that destination, and `erawan backup status --job NAME` summarises it.
+
+**If no offer reaches the computer:**
+- Check that both devices are on the same network (not a guest network that isolates devices).
+- Check the phone's Quick Share visibility.
+- Check that this computer's firewall lets the helper's connection in. It listens on the TCP port printed on the "listening on" line, which changes on every run, and announces itself with mDNS (UDP 5353).
+- A phone managed by the device coordinator may be blocked by the coordinator's firewall.
 
 ### Rsync over SSH
 

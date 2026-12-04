@@ -102,6 +102,18 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --wait " [" --timeout " SECONDS]" ]
 .RI [ --json ]
 .br
+.B erawan phone receive
+.RI [ DEST ]
+.RI [ --job " NAME" | --state-dir " DIR" ]
+.RI [ --dest-mount " PATH" ]
+.RI [ --name " TEXT" ]
+.RI [ --yes ]
+.RI [ --once ]
+.RI [ --timeout " SECONDS" ]
+.RI [ --max-files " N" ]
+.RI [ --max-bytes " SIZE" ]
+.RI [ --expect-sha256 " FILE" ]
+.br
 .B erawan directories compare
 .I ROOT_A ROOT_B
 .RI [ ROOT_C ... ]
@@ -638,6 +650,47 @@ phone's last known address, taken from its KDE Connect mount, was rejected by
 this host's own packet filter). --wait applies to USB phones only. When adb is
 missing, the KDE Connect section is still listed and the exit status is 0.
 .TP
+.B phone receive
+Receive files that an Android phone sends with Quick Share (Share, Quick
+Share), with no app and no developer options on the phone. While it runs, the
+computer is a Quick Share target named --name (default "Erawan on HOST").
+The protocol is spoken by a separately installed helper, quickshare-cli-py
+(MIT, https://github.com/adityatelange/quickshare-cli-py), found as quickshare
+on PATH or through ERAWAN_QUICKSHARE; Erawan does not include or import it.
+A missing helper, or a program called quickshare that is not quickshare-cli-py,
+prints the install commands and exits 2 with nothing created.
+.IP
+Every offer is shown with the sender's address, the PIN and each file's exact
+size. It is declined without asking when it holds text or links, when a name
+is a path (empty, . or .., or containing / or \e), when it would pass
+--max-files (default 1000) or --max-bytes (default 50GiB) for the run, or when
+it would leave less than 1 GiB free on DEST. Otherwise --yes accepts it, or the
+question "Accept? [y/N]" is asked at the terminal; with no terminal it is
+declined. During a transfer, the helper is stopped if the files grow beyond the
+announced total or DEST is nearly full.
+.IP
+The helper writes into DEST/.erawan-partial/JOB/inbox. A file is filed into DEST
+only if it is a regular file (links are removed, never followed), its name has
+no NUL, control or format character, separator or leading dot and matches the
+offered name, and its size equals the announced size. Its SHA-256 is taken on
+receipt. Files are placed with link(2), so no name in DEST is ever replaced: a
+different file with the same name becomes NAME (1).ext, and a file this job
+already filed with the same SHA-256 is not filed again. --expect-sha256 FILE
+(sha256sum format, matched by base name) holds a listed file whose hash differs
+in DEST/.erawan-partial/JOB/rejected. The receipt hash proves what arrived, not
+what is stored on the phone, which cannot be asked for a hash.
+.IP
+Quick Share cannot resume: when the phone drops a transfer, the complete files
+are filed and the rest are listed to send again. Leftovers of an interrupted run
+are filed or removed when the job next starts. DEST must be a directory on a
+mounted, writable filesystem other than the root filesystem, as for phone
+backup jobs. The job (--job, or one chosen from DEST) keeps job.json,
+status.json, events.jsonl, offers.json and received.json in its state directory;
+backup status shows it. --once stops after the first accepted transfer ends;
+--timeout SECONDS exits 1 if no offer arrives. Exit status: 0 normal stop, 1 no
+offer before --timeout or a file not filed, 2 usage error or no helper, 4 a
+transfer that did not finish.
+.TP
 .B drive configure
 Create a read-only rclone Google Drive remote (scope drive.readonly) for use as a
 backup source and check that it lists. Sign-in runs against a scratch
@@ -1086,6 +1139,7 @@ erawan backup run adb://usb/storage/emulated/0/DCIM \\
   /run/media/user/CARD/phone-dcim
 erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download' \\
   /run/media/user/CARD/phone-downloads
+erawan phone receive /run/media/user/CARD/phone-photos
 
 erawan backup watch
 
@@ -1129,6 +1183,10 @@ Final eligible and excluded NUL-delimited manifests.
 .I STATE/phone-verified.json
 Phone jobs: size, modification time and SHA-256 of each copy verified against
 the phone (adb://) or against the bytes read through KDE Connect (kdeconnect://).
+.TP
+.I STATE/received.json, STATE/offers.json
+Receive jobs (phone receive): each filed file's size, SHA-256 on receipt,
+offered name, sender address and PIN; and accepted files not yet filed.
 .SH ENVIRONMENT
 .TP
 .B ERAWAN_ADB
@@ -1146,6 +1204,10 @@ off.
 The busctl client used to reach the KDE Connect daemon for kdeconnect:// sources
 and phone list, when busctl is not on PATH; an empty value switches KDE Connect
 off (phone list leaves its section out).
+.TP
+.B ERAWAN_QUICKSHARE
+The Quick Share helper (quickshare-cli-py) that phone receive runs, when
+quickshare is not on PATH; an empty value switches receiving off.
 .SH LIMITATIONS
 Each revision has a fixed catalog. Source files added later are omitted until
 an explicit rescan is reviewed and adopted. Change classification uses size and

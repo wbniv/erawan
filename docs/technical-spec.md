@@ -48,6 +48,70 @@ Selected-directory comparison hashes Docker paths through the guarded merged vie
 
 **Read-only source.** Files are opened only for reading; the only D‑Bus calls that change anything change the host's mount (`mountAndWait`, `unmount`).
 
+## Quick Share receive jobs
+
+`erawan phone receive [DEST]` (`bin/phone_receive.py`) receives what a phone sends with Quick Share. Erawan doesn't implement the protocol. A separately installed helper does, and Erawan neither vendors nor imports it. The design and the licence comparison are in [docs/plans/2026‑12‑04‑quickshare‑receiver.md](plans/2026-12-04-quickshare-receiver.md).
+
+**Helper adapter.** `bin/quickshare_helper.py` holds everything helper‑specific.
+- **Finding it:** `locate()` takes `$ERAWAN_QUICKSHARE` (empty means off) or `quickshare` on `PATH`. It requires `--output-dir`, `--yes` and `--debug` in `quickshare receive --help`, so an unrelated program called `quickshare` counts as missing (`HelperMissing`, with install lines).
+- **The helper:** quickshare-cli-py (MIT), read at upstream commit `891c73b`. It is started as `quickshare receive --output-dir INBOX --name NAME --no-color --debug`: in its own session (`start_new_session`), with stderr merged into stdout, and with `PYTHONUNBUFFERED=1` and `QUICKSHARE_DEBUG=1`. Its `trace` level can print key material, so Erawan never uses it.
+- **The parser:** `QuickshareCliParser`, which does no I/O, turns that output into events:
+  - `Ready`, from the "Advertising as … saving to INBOX" line
+  - `Connected`
+  - `Offer`: peer, PIN, and exact sizes and payload ids from the `receive offered 'NAME' (N bytes, payload_id=P, type=T)` debug lines, plus a count of text items
+  - `Finalized` (`payload_id=P complete, finalized PATH`) and `EndedEarly`
+  - `Outcome`: finished, declined, canceled, dropped, sender‑canceled or failed
+  - `Activity` and `Exited`
+
+  The helper asks `Accept? [y/N] ` through `input()` without a line end. That counts as an offer only directly after a confirmation‑code header, and only when it is the whole unterminated tail of the output. The helper strips control characters from peer strings before printing them, so a peer can't start a line of its own.
+- **The session:** `HelperSession.events()` reads with `selectors`. It yields None when `deadline` passes, which `--timeout` uses. `answer(accept)` writes `y` or `n` to the helper's stdin. `stop()` escalates SIGINT, SIGINT, SIGTERM, SIGKILL. The next signal goes as soon as a transfer outcome shows the helper is waiting again, or 10&nbsp;s after the last one as a failure guard.
+
+**Job.** A receive job uses the named‑job root (`$XDG_STATE_HOME/erawan/JOB`), or `--state-dir`, and its lock (`runner.lock`).
+- **Binding:** `job.json` is `{"source": "quickshare://receive", "destination": DEST, "transport": "quickshare", "kind": "receive"}`. The default name is `receive-to-LABEL-HASH10`, or the existing job bound to DEST. A different DEST, or a backup job's state, is refused.
+- **Other files:**
+  - `status.json`: phase `starting`, `waiting`, `offer`, `receiving`, `filing`, `complete` or `stopped`; `listening`; run and total counts; `helper_exit`
+  - `events.jsonl`: a `copy`/`receive` and a `verify`/`verify_receipt` event per filed file, with source `quickshare://PEER/NAME`
+  - `offers.json`: accepted payloads not yet filed, with name, exact size, PIN, peer and the finalized inbox path
+  - `received.json`: every filed name, with size, SHA‑256, time, offered name, peer, PIN and `expected_sha256`
+- **Where it writes:** DEST must pass the local‑destination rule shared by all phone jobs (`check_local_destination`). Staging is `DEST/.erawan-partial/JOB/inbox` (mode 0700; a symlink at any level is refused), and `rejected/` holds outside‑checksum mismatches.
+- **Status display:** `erawan backup status` shows a receive job with `progress.receive_display`. It runs no scope calculation.
+
+**Offer policy** (`Receiver.policy`). An offer is declined when it:
+- has text items
+- couldn't be read (no files and no texts)
+- has a name that is empty, `.` or `..`, or contains `/` or `\`
+- would pass `--max-files` or `--max-bytes` for the run, counting accepted offers
+- would leave less than 1&nbsp;GiB free
+
+Otherwise `--yes` accepts, or the person answers at the terminal; with no terminal, the offer is declined. While receiving, every burst of helper output re‑totals the inbox with `lstat`. More than the accepted total plus 1&nbsp;MiB, or less than 256&nbsp;MiB free, stops the helper.
+
+**Reconciliation** (`Receiver.reconcile`) runs after every transfer outcome, after the helper exits, and at start‑up when the inbox or `offers.json` isn't empty. Entries are paired with offers by the helper's finalized path, then by the name the helper derives from the offered name (`inbox_name`, plus its `NAME (n).ext` variants). Each entry is then checked in this order:
+1. Not a regular file: removed with `unlink`, never followed.
+2. `name_problem`: NUL, a Cc or Cf character, a separator, `.`/`..`, a leading dot, or more than 255 bytes. Removed.
+3. No matching offer: a `.part` file is removed; anything else is kept and reported (exit 1).
+4. The name differs from the offered name: removed. This catches a NUL truncation the display can't show.
+5. The size differs from the announced size: removed.
+6. A mismatch with `--expect-sha256`: moved to `rejected/`.
+7. Otherwise filed.
+
+**Filing.**
+- The target name comes from the offered name.
+- `os.link` places the file and fails on an existing name. On filesystems without hard links (`EPERM`, `ENOTSUP`, `EMLINK`, `EXDEV`), `os.rename` is used after a check that the name is free.
+- An existing different file moves the target to `NAME (n).ext`.
+- A file whose SHA‑256 and size match an existing same‑name file, or one recorded in `received.json`, is a duplicate: the staged copy is dropped.
+- Offers still unfiled after reconciliation are reported as not received and cleared. Quick Share has no resume, so the phone resends them.
+
+**What is verified.** The exact announced byte count, and a SHA‑256 of the staged copy taken before filing. Quick Share's channel (UKEY2, then AES‑256‑CBC with HMAC‑SHA256 per frame) protects the bytes in transit, given a compared PIN. The phone can't hash its own files here, so equality with the phone's stored file is not proved. `--expect-sha256` (sha256sum format, keyed by base name) is the full check.
+
+**Exit status.**
+
+| Status | Meaning |
+|---|---|
+| 0 | Normal stop |
+| 1 | `--timeout` passed with no offer, or something wasn't filed |
+| 2 | Usage error, job conflict, or no helper; nothing is created |
+| 4 | An accepted transfer didn't finish, the helper exited on its own, or a cap stopped it |
+
 ## Scope and interfaces
 
 Erawan is a Linux command-line program with rclone and SSH rsync backup transports. It has one writer process per job, a read-only progress/remaining-file interface, and an editable UTF-8 exclusion file. The public entry point is `bin/erawan`; its subcommands dispatch to the Python programs in `bin/`. Python 3.10 or newer is required for the path APIs used here.

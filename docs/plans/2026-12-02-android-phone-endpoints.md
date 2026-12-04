@@ -581,33 +581,134 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
 19. The receive tests pass with the fake helper only, and the phone tests stay green.
 
     ```text
-    $ python3 -m pytest -q tests/test_phone_receive.py
+    $ python3 -m pytest -q tests/test_phone_receive.py tests/test_quickshare_helper.py
+    ................................                                         [100%]
+    32 passed in 6.71s
     $ python3 -m pytest -q tests/test_kdeconnect_endpoint.py tests/test_adb_endpoint.py
+    83 passed, 72 subtests passed in 43.87s
     $ python3 -m pytest -q tests
+    614 passed, 14 skipped, 205 subtests passed in 571.16s (0:09:31)
     ```
+
+    **PASS** (2026‑12‑04). The full run started before `092fb4d` (a stray folder in the inbox is now removed rather than failing); both receive files were rerun after it, 32 passed. The receive tests cover: the parser against recorded lines; locating, an impostor and a missing helper; offers declined for paths (`../`, `/`, `..\`, `..`), text, unreadable output, both caps and the free‑space floor; the question at the terminal (yes, no, no terminal); control characters, a bidi override and a NUL truncation in names; a symlink in the inbox; collisions, an existing file never replaced, and duplicates filed once; a sender that sends more than it announced; a short file; a helper crash and a rerun; a phone drop and a file that ended early; a killed run filed by the next start, with a stray file kept; `--expect-sha256`; `--timeout`; a helper failing at start; Ctrl‑C while waiting; job binding; `backup status`; and `--help`.
 
 20. With no helper, `erawan phone receive` prints the install hint, exits 2 and creates no job state.
 
     ```text
-    $ ERAWAN_QUICKSHARE= XDG_STATE_HOME=~/tmp/qs-state bin/erawan phone receive /run/media/will/worktrees/qs-dest; echo "exit=$?"
-    $ ls ~/tmp/qs-state/erawan 2>&1 | head -1
+    $ command -v quickshare; echo "found=$?"
+    found=1
+    $ env -u ERAWAN_QUICKSHARE XDG_STATE_HOME=~/tmp/qs-state bin/erawan phone receive /dev/shm/erawan-qs/new --dest-mount /dev/shm; echo "exit=$?"
+    ✗ Receiving with Quick Share needs the quickshare helper (quickshare-cli-py, MIT), which is not installed.
+      Install it for your user; uv brings the Python 3.10 it needs:
+        uv tool install git+https://github.com/adityatelange/quickshare-cli-py
+      or with pipx:
+        pipx install --python python3.10 git+https://github.com/adityatelange/quickshare-cli-py
+      Then run this command again. ERAWAN_QUICKSHARE=/path/to/quickshare names the helper when it is not on PATH.
+      Nothing was changed.
+    exit=2
+    $ ERAWAN_QUICKSHARE= XDG_STATE_HOME=~/tmp/qs-state bin/erawan phone receive /dev/shm/erawan-qs/new --dest-mount /dev/shm; echo "exit=$?"
+    ✗ ERAWAN_QUICKSHARE is empty, which switches Quick Share receiving off.
+      (same install lines)
+      Nothing was changed.
+    exit=2
+    $ ls ~/tmp/qs-state /dev/shm/erawan-qs/new 2>&1
+    ls: cannot access '/home/will/tmp/qs-state': No such file or directory
+    ls: cannot access '/dev/shm/erawan-qs/new': No such file or directory
     ```
+
+    **PASS** (2026‑12‑04). This machine has no mounted filesystem other than `/` (the card path in the step's draft doesn't exist), so `/dev/shm` stands in as the mounted disk the destination rule requires.
 
 21. `--help` names the command, the helper and `ERAWAN_QUICKSHARE`.
 
     ```text
     $ bin/erawan --help | grep 'phone receive'
-    $ bin/erawan phone receive --help | grep -n 'quickshare\|ERAWAN_QUICKSHARE\|--expect-sha256'
+      phone receive            Receive files a phone sends with Quick Share (no app, no developer options)
+    $ bin/erawan phone receive --help | grep -n 'quickshare-cli-py\|ERAWAN_QUICKSHARE\|--expect-sha256 FILE'
+    4:                            [--max-bytes SIZE] [--expect-sha256 FILE]
+    19:what is on the phone. --expect-sha256 FILE (sha256sum format, made some other
+    23:quickshare-cli-py (MIT, https://github.com/adityatelange/quickshare-cli-py):
+    24:  uv tool install git+https://github.com/adityatelange/quickshare-cli-py
+    25:ERAWAN_QUICKSHARE names the helper when it is not on PATH; empty switches
+    57:  --expect-sha256 FILE  sha256sum-format list made elsewhere; a listed file
     ```
+
+    **PASS.**
 
 22. A whole session through `bin/erawan` with the fake helper: one accepted transfer of two files, one offer declined for a path name, then `--once` ends it; `backup status` reads the job.
 
     ```text
-    $ ERAWAN_QUICKSHARE=tests/fixtures/fake_quickshare.py FAKE_QUICKSHARE_SCENARIO=… bin/erawan phone receive DEST --dest-mount … --state-dir … --yes --once; echo "exit=$?"
-    $ bin/erawan backup status --state-dir …
+    $ cat scenario.json
+    {"transfers": [
+      {"peer": "192.168.4.61", "pin": "0937", "files": [{"name": "../../.ssh/authorized_keys", "content": "ssh-ed25519 AAAA"}]},
+      {"peer": "192.168.4.35", "pin": "4821", "files": [{"name": "IMG_20261203_181502.jpg", "size": 4123456, "type": "IMAGE"}, {"name": "notes.txt", "content": "hello phone\n"}]}
+    ]}
+    $ ERAWAN_QUICKSHARE=tests/fixtures/fake_quickshare.py FAKE_QUICKSHARE_SCENARIO=scenario.json bin/erawan phone receive /dev/shm/erawan-qs/phone --dest-mount /dev/shm --state-dir <scratch>/state --name 'Erawan on desktop' --yes --once; echo "exit=$?"
+    📲 Receiving with Quick Share as "Erawan on desktop"
+       job state · into /dev/shm/erawan-qs/phone
+       helper quickshare-cli-py · listening on 192.168.4.20:41237
+
+      On the phone: select the files, tap Share → Quick Share, and pick Erawan on desktop.
+      Quick Share visibility on the phone must include this computer (Everyone for 10 minutes is the simplest).
+      Waiting… Ctrl-C stops.
+    📨 Offer from 192.168.4.61 · PIN 0937
+         ../../.ssh/authorized_keys       16 B
+       1 file · 16 B · 16.4 GB free on DEST
+    ✗ Declined: "../../.ssh/authorized_keys" is a path, not a file name.
+    📨 Offer from 192.168.4.35 · PIN 4821
+         IMG_20261203_181502.jpg     4.1 MB
+         notes.txt                     12 B
+       2 files · 4.1 MB · 16.4 GB free on DEST
+    ⬇ Receiving 2 files, 4.1 MB, from 192.168.4.35…
+    ✓ Transfer finished: 2 files filed into /dev/shm/erawan-qs/phone
+      IMG_20261203_181502.jpg     4.1 MB  SHA-256 e7af07…54d0
+      notes.txt                     12 B  SHA-256 93a991…4c92
+    ✓ Received 2 files (4.1 MB) in 1 transfer.
+      Each SHA-256 was taken on receipt: it proves what arrived, not what is on the phone. The phone was not modified.
+      Status: erawan backup status --state-dir <scratch>/state
+    exit=0
+    $ bin/erawan backup status --state-dir <scratch>/state
+    📲 Quick Share receive job · Complete
+      Into      /dev/shm/erawan-qs/phone
+      Filed     2 files (3.9 MiB) · last run 2 files (3.9 MiB)
+      Offers    1 declined · 0 files not filed
+      Checked   SHA-256 on receipt (the phone cannot be asked for a hash)
+      Helper    quickshare-cli-py
+      Latest    IMG_20261203_181502.jpg, notes.txt
+      Updated   2026-12-04 08:56:26 +07
+    $ (cd /dev/shm/erawan-qs/phone && sha256sum *)      # equals received.json
+    e7af0794a3ca63035a49fe43ac6421f90deabbdf50cd070129fc634232f254d0  IMG_20261203_181502.jpg
+    93a991f07789ca544e67b1b7b4c1712afe7550bd415d2263b6c518d740004c92  notes.txt
     ```
 
+    **PASS** (fake helper; the real one is steps 24 to 27).
+
 23. Every phase 1c doc row is done: `grep -c 'phone receive' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1`, and the README, user guide and both plans render with no warnings.
+
+    ```text
+    $ grep -c 'phone receive' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1
+    README.md:3
+    docs/user-guide.md:5
+    docs/technical-spec.md:1
+    man/man1/erawan.1:5
+    $ ~/python-tui-lib/scripts/md-to-html.sh README.md docs/user-guide.md docs/technical-spec.md
+    Style: d-min
+    /home/will/tmp/README.html (1404 KB)
+    /home/will/tmp/user-guide.html (1255 KB)
+    /home/will/tmp/technical-spec.html (286 KB)
+    $ man -l man/man1/erawan.1 | grep -n 'phone receive'
+    48:       erawan phone receive [DEST] [--job NAME|--state-dir  DIR]  [--dest-mount
+    558:       phone receive
+    1084:       erawan phone receive /run/media/user/CARD/phone-photos
+    ```
+
+    ```text
+    $ ~/python-tui-lib/scripts/md-to-html.sh docs/plans/2026-12-02-android-phone-endpoints.md docs/plans/2026-12-04-quickshare-receiver.md
+    Style: m-ukiyoe
+    /home/will/tmp/2026-12-02-android-phone-endpoints.html (951 KB)
+    /home/will/tmp/2026-12-04-quickshare-receiver.html (829 KB)
+    ```
+
+    **PASS.** No `mermaid.ink render failed` warning: the quickshare plan's flow, sequence and state diagrams all drew.
 
 24. **PENDING (needs network access to install; no phone).** Install the helper at the tested commit for this user only, and check Erawan accepts it.
 
