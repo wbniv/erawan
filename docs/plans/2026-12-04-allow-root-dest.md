@@ -1,6 +1,6 @@
 # Plan: `--allow-root-dest`, an opt‑in for local destinations on the system disk
 
-**Status:** designed 2026‑12‑04; built in the commits listed under [Commits](#4-commits). Verification steps 1 to 9 run on this machine; step 10 needs a real phone and is **PENDING**.
+**Status:** designed and built 2026‑12‑04 (`dcc1e00`, `6c02b4c`, `0e8a748`). Verification steps 1 to 9 pass on this machine, a real one‑partition laptop; step 10 needs a real phone and is **PENDING**.
 **TODO item:** "`--allow-root-dest`: let a local job write to the root filesystem when asked" (T4).
 **Prompted by:** Will, 2026‑12‑04, choosing option C of the Quick Share receiver's open point ([receiver plan §4](2026-12-04-quickshare-receiver.md#4-open-points)): an explicit opt‑in flag, off by default, for `backup run` and `phone receive`.
 
@@ -164,11 +164,11 @@ A new `tests/test_root_dest.py` covers the rules and the backup side; `tests/tes
 
 One concern per commit, tests and docs with their code:
 
-1. This plan and its mockups.
-2. `backup run` and `backup plan`: `--allow-root-dest` (rules, record, plan line, status suffix, quarantine and rescan follow the record), phone sources included.
-3. `phone receive --allow-root-dest`.
-4. The wizard offer.
-5. Docs not tied to one of the above, and the resolved note in the receiver and parent plans.
+1. ~~This plan and its mockups.~~ `dcc1e00`.
+2. ~~`backup run` and `backup plan`: `--allow-root-dest` (rules, record, plan line, status suffix, quarantine and rescan follow the record), phone sources included.~~
+3. ~~`phone receive --allow-root-dest`.~~ Items 2, 3 and 5 landed together in `6c02b4c`: they share `backup.local_destination()` and one set of doc paragraphs, so splitting them would have left a commit whose docs describe the other's flag.
+4. ~~The wizard offer.~~ `0e8a748`.
+5. ~~Docs not tied to one of the above, and the resolved note in the receiver and parent plans.~~ In `6c02b4c`.
 
 ## 5. Docs
 
@@ -190,11 +190,24 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
     $ ulimit -v 4000000; python3 -m pytest -q tests/test_root_dest.py tests/test_phone_receive.py tests/test_backup.py tests/test_wizard.py tests/test_adb_endpoint.py tests/test_kdeconnect_endpoint.py tests/test_quarantine_cli.py tests/test_remote_backends.py
     ```
 
+    ```text
+    226 passed, 97 subtests passed in 108.60s (0:01:48)
+    ```
+
+    **PASS** (2026‑12‑04), after `0e8a748`. Before the wizard commit, the staged `6c02b4c` alone was tested in a clean worktree of HEAD plus that diff: 229 passed, 102 subtests passed (that list also held `test_catalog_revision.py` and `test_cli.py`).
+
 2. The full suite passes.
 
     ```
     $ ulimit -v 4000000; python3 -m pytest -q
     ```
+
+    ```text
+    652 passed, 14 skipped, 218 subtests passed in 824.33s (0:13:44)
+    exit=0
+    ```
+
+    **PASS** (2026‑12‑04), after `0e8a748`. The 14 skips are in the files that skip by design (live Drive, S3 and SFTP tests without credentials, and a baseline comparison in `test_run_windows.py`); this change adds no skip besides the root‑user guard in `test_root_dest.py`.
 
 3. Without the flag, a local backup into the home folder is refused as before, with the hint, and nothing is created.
 
@@ -202,6 +215,14 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
     $ mkdir -p ~/tmp/rd/src && echo hello > ~/tmp/rd/src/a.txt
     $ XDG_STATE_HOME=~/tmp/rd/state bin/erawan backup run ~/tmp/rd/src ~/tmp/rd/dest --job rd-check; echo "exit=$?"; ls ~/tmp/rd
     ```
+
+    ```text
+    erawan backup run: error: Local --dest must be below a mounted filesystem, not the root filesystem; to write to the system disk on purpose, add --allow-root-dest
+    exit=2
+    src
+    ```
+
+    **PASS** (2026‑12‑04). The usage block argparse prints above the error is left out. Only `src` exists: no destination, no job state.
 
 4. With the flag, the same backup runs, and the job records it.
 
@@ -211,17 +232,50 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
     $ cat ~/tmp/rd/dest/a.txt
     ```
 
+    ```text
+    [2026-12-04 10:01:02 +07] ⚠ /home/will/tmp/rd/dest is on the system disk (--allow-root-dest): this copy is lost if that disk fails.
+    …
+    [2026-12-04 10:01:07 +07] Waiting 120 s for exclusion-file edits to settle before the final copy
+    [2026-12-04 10:03:07 +07] final_copy: starting
+    [2026-12-04 10:03:10 +07] final_copy: rclone exited 0
+    [2026-12-04 10:03:10 +07] verify_content: starting
+    [2026-12-04 10:03:13 +07] verify_content: rclone exited 0
+    [2026-12-04 10:03:13 +07] Copy and exclusion pruning complete; verification passed by full content read
+    exit=0
+    {'destination_mount': '/', 'allow_root_dest': True}
+    hello
+    ```
+
+    **PASS** (2026‑12‑04), on this laptop's real ext4 root filesystem, with no mocks. The warning line is from `runner.log`; the run's own output is cut to its last lines.
+
 5. Run again without the flag: refused, naming the flag.
 
     ```
     $ XDG_STATE_HOME=~/tmp/rd/state bin/erawan backup run ~/tmp/rd/src ~/tmp/rd/dest --job rd-check; echo "exit=$?"
     ```
 
+    ```text
+    erawan backup run: error: Job rd-check writes to /home/will/tmp/rd/dest on the system disk (root filesystem); add --allow-root-dest to run it
+    exit=2
+    ```
+
+    **PASS** (2026‑12‑04).
+
 6. Unsafe folders are refused even with the flag.
 
     ```
     $ for d in / /var/tmp/rd /etc/rd ~ /media/rd; do XDG_STATE_HOME=~/tmp/rd/state bin/erawan backup run ~/tmp/rd/src "$d" --job rd-bad --allow-root-dest 2>&1 | tail -1; done
     ```
+
+    ```text
+    erawan backup run: error: --allow-root-dest: on the system disk, DEST must be a folder inside your home folder (/home/will); / is not
+    erawan backup run: error: --allow-root-dest: /var/tmp/rd is inside /var, a system folder
+    erawan backup run: error: --allow-root-dest: /etc/rd is inside /etc, a system folder
+    erawan backup run: error: --allow-root-dest: /home/will is your home folder; give a dedicated folder inside it, such as /home/will/Backups
+    erawan backup run: error: --allow-root-dest: on the system disk, DEST must be a folder inside your home folder (/home/will); /media/rd is not
+    ```
+
+    **PASS** (2026‑12‑04).
 
 7. `backup plan` names it.
 
@@ -230,11 +284,24 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
     $ XDG_STATE_HOME=~/tmp/rd/state bin/erawan backup plan ~/tmp/rd/src ~/tmp/rd/dest --job rd-check 2>&1 | grep ALLOW_ROOT_DEST
     ```
 
+    ```text
+    ALLOW_ROOT_DEST	/home/will/tmp/rd/dest is on the system disk (root filesystem); this job writes there by choice
+    ALLOW_ROOT_DEST	needed: job rd-check writes to /home/will/tmp/rd/dest on the system disk; backup run refuses it without --allow-root-dest
+    ```
+
+    **PASS** (2026‑12‑04).
+
 8. `backup status` shows the system disk on the DEST line.
 
     ```
     $ XDG_STATE_HOME=~/tmp/rd/state bin/erawan backup status --job rd-check | grep DEST
     ```
+
+    ```text
+    ╰─ 💾 DEST    /home/will/tmp/rd/dest · system disk (--allow-root-dest)
+    ```
+
+    **PASS** (2026‑12‑04).
 
 9. `phone receive --allow-root-dest` with the fake helper files into the home folder; a rerun without the flag is refused.
 
@@ -243,6 +310,23 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
     $ ERAWAN_QUICKSHARE=$PWD/tests/fixtures/fake_quickshare.py FAKE_QUICKSHARE_SCENARIO=~/tmp/rd/scenario.json XDG_STATE_HOME=~/tmp/rd/state bin/erawan phone receive ~/tmp/rd/phone --job rd-recv --allow-root-dest --yes --once; echo "exit=$?"; ls ~/tmp/rd/phone
     $ ERAWAN_QUICKSHARE=$PWD/tests/fixtures/fake_quickshare.py FAKE_QUICKSHARE_SCENARIO=~/tmp/rd/scenario.json XDG_STATE_HOME=~/tmp/rd/state bin/erawan phone receive --job rd-recv --yes --once; echo "exit=$?"
     ```
+
+    ```text
+    📲 Receiving with Quick Share as "Erawan on will-latitude5320"
+       job rd-recv · into /home/will/tmp/rd/phone
+       on the system disk (--allow-root-dest)
+       helper quickshare-cli-py · listening on 192.168.4.20:41237
+    …
+    ✓ Transfer finished: 1 file filed into /home/will/tmp/rd/phone
+      IMG_1.jpg        5 B  SHA-256 55c64d…04e8
+    ✓ Received 1 file (5 B) in 1 transfer.
+    exit=0
+    IMG_1.jpg
+    erawan phone receive: error: Job rd-recv writes to /home/will/tmp/rd/phone on the system disk (root filesystem); add --allow-root-dest to run it
+    exit=2
+    ```
+
+    **PASS** (2026‑12‑04), with the fake helper (the address and port are the fake's). `backup status --job rd-recv` shows `Into      /home/will/tmp/rd/phone · system disk (--allow-root-dest)`. The offer said `3.1 GB free on DEST`: this laptop's root filesystem is 100&nbsp;% full (2.9&nbsp;GB free by `df`), and that is the disk a system‑disk job writes to.
 
 10. **Real phone, real single partition (Will).** On this laptop, with the phone on the same Wi‑Fi, `erawan phone receive ~/Pictures/Phone --allow-root-dest`, send one photo by Quick Share, and check that it is filed in `~/Pictures/Phone` and that `erawan backup status --job <the job>` shows "system disk".
 
