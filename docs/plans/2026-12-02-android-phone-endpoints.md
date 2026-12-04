@@ -778,7 +778,7 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
 
     **PASS.** No `mermaid.ink render failed` warning: the quickshare plan's flow, sequence and state diagrams all drew.
 
-24. **PENDING (needs network access to install; no phone).** Install the helper at the tested commit for this user only, and check Erawan accepts it.
+24. Install the helper at the tested commit for this user only, and check Erawan accepts it.
 
     ```text
     $ uv tool install git+https://github.com/adityatelange/quickshare-cli-py@891c73b88720587470cec602bfe5a9cc321ef25a
@@ -787,7 +787,28 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     $ erawan phone receive --help >/dev/null && echo ok
     ```
 
-25. **PENDING (phone on the same Wi‑Fi as this computer; Quick Share visibility "Everyone" for 10 minutes).** Receive one photo and compare the SHA‑256 taken on receipt with the phone's own, over USB when the phone has USB debugging (otherwise skip the `adb` line). If no offer reaches Erawan, check the host firewall lets inbound TCP to the port printed on the "listening on" line, and that `phone list` doesn't mark the phone as coordinator‑managed.
+
+    Run 2026‑12‑04 (the owner approved the install). `uv` installed 9 packages into `~/.local/share/uv/tools/quickshare-cli-py`, one executable `~/.local/bin/quickshare`.
+
+    ```text
+    $ uv tool install git+https://github.com/adityatelange/quickshare-cli-py@891c73b88720587470cec602bfe5a9cc321ef25a
+     + quickshare-cli-py==0.1.0 (from git+https://github.com/adityatelange/quickshare-cli-py@891c73b88720587470cec602bfe5a9cc321ef25a)
+     + cryptography==51.0.0   + protobuf==7.36.2   + zeroconf==0.152.1   (and cffi, ifaddr, pycparser, tqdm, typing-extensions)
+    Installed 1 executable: quickshare
+    $ quickshare receive --help | grep -n -- '--output-dir\|--yes\|--debug'
+    1:usage: quickshare receive [-h] [-o OUTPUT_DIR] [-n NAME] [-i IFACE] [--yes]
+    2:                          [--no-color] [--debug] [--debug-trace]
+    6:  -o OUTPUT_DIR, --output-dir OUTPUT_DIR
+    13:  --yes                 Auto-accept incoming transfers without prompting
+    15:  --debug               Log the protocol frame sequence to stderr
+    16:  --debug-trace         Even more verbose logging: per-chunk frames and key
+    $ erawan phone receive --help >/dev/null && echo ok
+    help ok
+    ```
+
+    **PASS.** All three flags exist and Erawan locates the helper. The command's `grep -c` prints 6, not the 3 written above, because the usage line, the descriptions and `--debug-trace` all match; the check is that each flag appears.
+
+25. (phone on the same Wi‑Fi as this computer; Quick Share visibility "Everyone" for 10 minutes).** Receive one photo and compare the SHA‑256 taken on receipt with the phone's own, over USB when the phone has USB debugging (otherwise skip the `adb` line). If no offer reaches Erawan, check the host firewall lets inbound TCP to the port printed on the "listening on" line, and that `phone list` doesn't mark the phone as coordinator‑managed.
 
     ```text
     $ erawan phone receive /run/media/will/worktrees/qs-photo --once; echo "exit=$?"
@@ -796,6 +817,38 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     $ adb -d shell sha256sum /storage/emulated/0/DCIM/Camera/PXL_….jpg
     $ python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' ~/.local/state/erawan/receive-to-qs-photo-*/received.json
     ```
+
+
+    Run 2026‑12‑04 09:24 to 09:31, VPN off, Pixel on `eero-th` (192.168.4.35), this computer 192.168.4.25. Deviations from the commands above: the destination was `/dev/shm/qs-photo` (nothing but `/` is mounted on this machine; the `worktrees` drive was not), and the run used `--yes --max-files 5 --max-bytes 200MiB` because the agent's shell has no terminal to answer the PIN prompt (the PIN was printed and is recorded in `received.json`). The file was a screenshot already on the phone, not a camera photo. The command's own exit status was not captured (it ran under `nohup`; the log ends with the success line below).
+
+    ```text
+    $ erawan phone receive /dev/shm/qs-photo --yes --once --timeout 600 --max-files 5 --max-bytes 200MiB --job qs-step25
+    📲 Receiving with Quick Share as "Erawan on will-latitude5320"
+       job qs-step25 · into /dev/shm/qs-photo
+       helper quickshare-cli-py · listening on 192.168.4.25:37237
+    (mDNS check from this machine: ('I1NTMjD8n14AAA._FC9F5ED42C8A._tcp.local.', ['192.168.4.25'], 37237))
+    📨 Offer from 192.168.4.35 · PIN 2814
+         Screenshot_20261203-201102.png   299.7 kB
+       1 file · 299.7 kB · 16.7 GB free on DEST
+    ⬇ Receiving 1 file, 299.7 kB, from 192.168.4.35…
+    ✓ Transfer finished: 1 file filed into /dev/shm/qs-photo
+      Screenshot_20261203-201102.png   299.7 kB  SHA-256 1c8f78…59bb
+    ✓ Received 1 file (299.7 kB) in 1 transfer.
+    $ sha256sum /dev/shm/qs-photo/Screenshot_20261203-201102.png
+    1c8f78beba71f4a4fea561df13b38ccae098faa186d103b22e283ead745e59bb  /dev/shm/qs-photo/Screenshot_20261203-201102.png
+    $ adb -s 3A131FDJG005WF shell "sha256sum /sdcard/Pictures/Screenshots/Screenshot_20261203-201102.png"
+    1c8f78beba71f4a4fea561df13b38ccae098faa186d103b22e283ead745e59bb  /sdcard/Pictures/Screenshots/Screenshot_20261203-201102.png
+    $ cat ~/.local/state/erawan/qs-step25/received.json
+    {"Screenshot_20261203-201102.png": {"size": 299669, "sha256": "1c8f78be…e59bb", "received": "2026-12-04 09:31:00 +07", "offered_name": "Screenshot_20261203-201102.png", "peer": "192.168.4.35", "pin": "2814", "expected_sha256": false}}
+    $ erawan backup status --job qs-step25
+    📲 Quick Share receive job · Complete
+      Filed     1 file (292.6 KiB) · last run 1 file (292.6 KiB)
+      Offers    0 declined · 0 files not filed
+    $ find /dev/shm/qs-photo/.erawan-partial -type f | wc -l       # the folder was removed on completion
+    0
+    ```
+
+    **PASS.** The real Pixel's Quick Share reached Erawan; the file was filed with the announced size, and the SHA‑256 taken on receipt equals the phone's own `sha256sum` over adb. The agent's fake helper matched the real helper's output well enough for the offer and the file to be parsed. Two things this run did not show: the interactive PIN prompt (the receiver's terminal path), and the host firewall case, because the inbound port was reachable without a rule change.
 
 26. **PENDING (phone on Wi‑Fi).** A dropped transfer ends cleanly and a resend files the rest: share a video of a few hundred MB, switch Wi‑Fi off on the phone during the transfer. Expected: "The phone stopped sending", the files that did arrive filed, the rest listed as not received, exit 4, no `.part` left in `.erawan-partial`. Then run the same command and share the video again.
 
