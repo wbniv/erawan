@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Still PENDING: the adb cross‑check in step 16 (Pixel on USB). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Step 16's adb cross‑check passed too (2026‑12‑04). **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -526,7 +526,7 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
 
     **PASS.** The plan's 3 files (820 489 bytes) match the 3 files `find` sees through the mount.
 
-16. **PARTLY RUN 2026‑12‑04 (Wi‑Fi half passes; the adb cross‑check is still PENDING: it needs adb and USB).** `erawan backup run` of the fixture copies all three; the SHA‑256 of each copy equals the phone's own `sha256sum` over adb (a cross‑check `kdeconnect://` cannot make by itself), and the phone's listing is unchanged.
+16. `erawan backup run` of the fixture copies all three; the SHA‑256 of each copy equals the phone's own `sha256sum` over adb (a cross‑check `kdeconnect://` cannot make by itself), and the phone's listing is unchanged.
 
     ```text
     $ adb -d shell 'cd /storage/emulated/0/Download/erawan-fixture && find . -type f -exec stat -c "%n %s %Y" {} + && find . -type f -exec sha256sum {} +' > before.txt
@@ -551,6 +551,21 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
     ```
 
     **PASS (Wi‑Fi half).** All three copies equal the bytes read through the mount, and the phone's listing is unchanged. **Not yet shown:** that those bytes equal what is stored on the phone; that needs `sha256sum` over adb with the Pixel on USB (adb is not on this machine's PATH, and the coordinator lists the Pixel, so the cross‑check needs `--allow-managed` or `ERAWAN_COORDINATOR_CLI=`).
+
+    adb cross‑check, run 2026‑12‑04 with the Pixel on USB (serial `3A131FDJG005WF`, USB debugging on, VPN off), through the SDK's adb directly (`/home/will/android-sdk-local/platform-tools/adb`) and read‑only: Erawan's own `adb://` source refuses this phone because the coordinator lists it (`managed`), so the phone's `sha256sum` was taken with `adb shell` instead.
+
+    ```text
+    $ adb -s 3A131FDJG005WF shell 'cd /sdcard/Documents && for f in * .[!.]*; do sha256sum -- "$f"; done'
+    df50c6039927a22f86d775d64da9935228a65c8509b88729c38303019b0bb347  20240710 Spain hotel.pdf
+    0a2399ab59241394610da4c670302148d079707c78876ed464db55f37e3abe6d  Puesto de inspección fronterizo.pdf
+    e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  .19af23407bb8203dcc920c98bba56c32.obb
+    $ adb -s 3A131FDJG005WF shell 'cd /sdcard/Pictures/Screenshots && find . -type f -exec sha256sum {} +' | sort -k2 | wc -l
+    1036
+    $ diff <(sort -k2 copy-all.sha) <(sort -k2 phone-adb.sha); echo "diff rc=$?"      # step 17's 1,036 copies against the phone's own hashes
+    diff rc=0
+    ```
+
+    **PASS.** The three `Documents` hashes over adb equal the copies from the Wi‑Fi run above, and all 1,036 `Pictures/Screenshots` hashes over adb equal step 17's copies. The bytes read through KDE Connect equal what the phone stores.
 
 **Condition found afterwards (2026‑12‑04): the Pixel had a VPN on during the first runs of steps 14 to 17.** The computer had none (`ip -br addr` shows only `wlp0s20f3` 192.168.4.25 and a down `docker0`; `ip route get 192.168.4.35` goes straight out `wlp0s20f3`). The phone's own VPN routing was not inspected, and how KDE Connect reached the phone through it is unexplained. Steps 14 to 16 (Wi‑Fi half) were rerun with the VPN off:
 
@@ -593,7 +608,7 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     1036
     ```
 
-    **PASS.** The run stopped with the advice and without deleting anything, the same command finished, and all 1,036 copies equal the bytes the mount serves. Not captured: the exit code of the second attempt's stop (the run was started with `nohup`; the log shows the message). The adb cross‑check that those bytes equal what the phone stores is still PENDING (step 16).
+    **PASS.** The run stopped with the advice and without deleting anything, the same command finished, and all 1,036 copies equal the bytes the mount serves. Not captured: the exit code of the second attempt's stop (the run was started with `nohup`; the log shows the message). Those bytes also equal what the phone stores: the same 1,036 copies match the phone's own `sha256sum` over adb (step 16).
 
 18. A local reject rule is named as this host's firewall. Mount the phone (step 15), add a reject rule for its address, check `phone list`, then remove the rule. Record whether the daemon kept the stale mount row (then `firewall` is expected) or unmounted it (then there is no address, no probe, and the plain `unreachable` advice is expected). Run 2026‑12‑04, VPN off, root through `pkexec` (`sudo` has no terminal in the agent's shell).
 
