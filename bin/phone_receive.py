@@ -216,6 +216,7 @@ class Receiver:
         self.current = None
         self.peer = None
         self.stop_reason = None
+        self.space_declined = False
         self.recent = []
 
     def say(self, text=''):
@@ -263,6 +264,7 @@ class Receiver:
                     'at a time, or raise --max-bytes')
         free = free_bytes(self.dest)
         if free - offer.total < FREE_FLOOR:
+            self.space_declined = True
             return (f'{human(offer.total)} would leave less than 1 GiB free on DEST '
                     f'({human(free)} free)')
         return None
@@ -538,7 +540,8 @@ def parse_args(argv):
                         help='accept offers within the caps without asking (for a trusted '
                              'network; pair with --once or --timeout)')
     parser.add_argument('--once', action='store_true',
-                        help='stop after the first transfer that is accepted and ends')
+                        help='stop after the first transfer that is accepted and ends, or, with '
+                             'exit 4, when an offer is declined for lack of free space')
     parser.add_argument('--timeout', type=float, metavar='SECONDS',
                         help='give up, with exit 1, if no offer arrives within SECONDS')
     parser.add_argument('--max-files', type=int, default=DEFAULT_MAX_FILES, metavar='N',
@@ -704,7 +707,13 @@ def run(args, state, dest, helper):
                     elif not session.stopping:
                         receiver.say('  Waiting for the next transfer… Ctrl-C stops.')
                 elif isinstance(event, Answered):
-                    pass
+                    # The helper has read the decline. Below the floor every later offer is
+                    # declined too, so --once ends here instead of waiting for them.
+                    if args.once and receiver.space_declined and not session.stopping:
+                        receiver.stop_reason = 'DEST has less than 1 GiB free'
+                        receiver.warn('✗ DEST has less than 1 GiB free: free some space, then '
+                                      'run this again.')
+                        session.stop()
                 elif isinstance(event, Activity):
                     receiver.recent = (receiver.recent + [event.line])[-12:]
                     receiver.watch(session, baseline)
@@ -752,7 +761,8 @@ def run(args, state, dest, helper):
         receiver.warn(f'✗ Received {summary}; '
                       + (f'{receiver.incomplete:,} accepted file'
                          f'{"s" if receiver.incomplete != 1 else ""} did not arrive.'
-                         if receiver.incomplete else 'the session did not end cleanly.'))
+                         if receiver.incomplete else f'stopped: {receiver.stop_reason}.'
+                         if receiver.stop_reason else 'the session did not end cleanly.'))
         receiver.warn('  Quick Share can\'t resume: run the same command again, then send the '
                       'missing files from the phone:')
         receiver.warn((f'    erawan phone receive --job {state.name}'

@@ -265,6 +265,41 @@ class ReceiveTests(ReceiveCase):
         self.assertIn('would leave less than 1 GiB free on DEST', self.errors)
         self.assertEqual(self.answers()[-1], 'n')
 
+    def test_once_keeps_waiting_after_a_decline_for_a_name(self):
+        # Plan step 22: only a decline for free space ends --once; a name does not.
+        self.RUN_GUARD = 10.0
+        code = self.receive({'transfers': [
+            {'files': [{'name': '../escape.txt', 'content': 'x'}]},
+            {'files': [{'name': 'a.txt', 'content': 'a'}]}]}, '--yes', '--once')
+        self.assertEqual((code, self.answers()), (0, ['n', 'y']), self.output + self.errors)
+        self.assertEqual(self.dest_names(), ['a.txt'])
+
+    def test_once_ends_when_an_offer_is_declined_for_free_space(self):
+        # Below the 1 GiB floor every later offer is declined too, so --once ends with
+        # exit 4 and a message instead of waiting for them. The guard is a failure
+        # deadline only: the run ends on the decline, not on a delay.
+        self.RUN_GUARD = 10.0
+        self.CARD_FREE = 1024 ** 3 - 1000  # below the floor: every offer is declined
+        code = self.receive({'transfers': [
+            {'files': [{'name': 'x.bin', 'size': 1000}]},
+            {'files': [{'name': 'b.txt', 'content': 'b'}]}]}, '--yes', '--once')
+        self.assertEqual(code, 4, self.output + self.errors)
+        self.assertEqual(self.answers(), ['n'])
+        self.assertIn('would leave less than 1 GiB free on DEST', self.errors)
+        self.assertIn('DEST has less than 1 GiB free: free some space, then run this again.',
+                      self.errors)
+        self.assertNotIn('stopped unexpectedly', self.errors)
+        self.assertEqual(self.dest_names(), [])
+        self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'stopped')
+        self.assert_clean_staging()
+
+    def test_without_once_a_space_decline_keeps_waiting(self):
+        self.RUN_GUARD = 2.0
+        self.CARD_FREE = 1024 ** 3 + 500
+        with self.assertRaisesRegex(AssertionError, 'did not end within 2 s'):
+            self.receive({'transfers': [{'files': [{'name': 'x.bin', 'size': 1000}]}]}, '--yes')
+        self.assertEqual(self.answers(), ['n'])
+
     def test_texts_and_unreadable_offers_are_declined(self):
         code = self.receive({'transfers': [
             {'files': [], 'texts': [{'title': 'a link', 'type': 'URL'}]},
