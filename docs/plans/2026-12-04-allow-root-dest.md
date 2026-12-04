@@ -330,6 +330,33 @@ Run on this machine, which has only `/` mounted (plus `/boot/efi` and tmpfs). Te
 
 10. **Real phone, real single partition (Will).** On this laptop, with the phone on the same Wi‑Fi, `erawan phone receive ~/Pictures/Phone --allow-root-dest`, send one photo by Quick Share, and check that it is filed in `~/Pictures/Phone` and that `erawan backup status --job <the job>` shows "system disk".
 
+    Run 2026‑12‑04 10:45 to 10:47 on this laptop (one partition, `/` at 100 % with 2.3 GB free), phone on `eero-th` (192.168.4.35). Used `--yes` (the agent's shell has no terminal to answer the PIN prompt), `--once` and `--max-bytes 50MiB`. The phone listed the receiver only after about 90 s of the share sheet being open; its log shows `WIFI_LAN discovered service name:I1NTMjD8n14AAA type:._FC9F5ED42C8A._tcp at ip:/192.168.4.25 port:36927` at 10:47:14, and the transfer followed.
+
+    ```text
+    $ erawan phone receive ~/Pictures/Phone --allow-root-dest --yes --once --timeout 900 --max-bytes 50MiB --job qs-step10
+    📲 Receiving with Quick Share as "Erawan on will-latitude5320"
+       job qs-step10 · into /home/will/Pictures/Phone
+       on the system disk (--allow-root-dest)
+    📨 Offer from 192.168.4.35 · PIN 5063
+         Screenshot_20261202-145737.png     1.7 MB
+       1 file · 1.7 MB · 2.5 GB free on DEST
+    ✓ Transfer finished: 1 file filed into /home/will/Pictures/Phone
+    $ sha256sum ~/Pictures/Phone/Screenshot_20261202-145737.png
+    56145e4ad04dd2b94cb8c043521ea00201c290bee8be65d0720b5dbb67f9f843
+    $ adb -s 3A131FDJG005WF shell "sha256sum /sdcard/Pictures/Screenshots/Screenshot_20261202-145737.png"
+    56145e4ad04dd2b94cb8c043521ea00201c290bee8be65d0720b5dbb67f9f843
+    $ erawan backup status --job qs-step10
+    📲 Quick Share receive job · Complete
+      Into      /home/will/Pictures/Phone · system disk (--allow-root-dest)
+      Filed     1 file (1.6 MiB) · last run 1 file (1.6 MiB)
+    $ job.json → {'kind': 'receive', 'destination': '/home/will/Pictures/Phone', 'allow_root_dest': True}
+    $ erawan phone receive ~/Pictures/Phone --job qs-step10 --once --timeout 5; echo "exit=$?"
+    erawan phone receive: error: Job qs-step10 writes to /home/will/Pictures/Phone on the system disk (root filesystem); add --allow-root-dest to run it
+    exit=2
+    ```
+
+    **PASS.** On a one-partition laptop the flag lets `erawan phone receive` file a real phone's photo into the home folder; the file is there, its SHA-256 equals the phone's own over adb, `backup status` shows "system disk", the job records the opt-in, and a rerun without the flag is refused.
+
 ## Cost
 
 None. No cloud resources.
