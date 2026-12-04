@@ -322,6 +322,8 @@ class ReceiveTests(ReceiveCase):
         (inbox / 'kept.jpg').write_bytes(b'complete before the kill')
         (inbox / 'half.mp4.part').write_bytes(b'half')
         (inbox / 'stray.bin').write_bytes(b'nobody offered this')
+        (inbox / 'adir').mkdir()
+        (inbox / 'adir' / 'inner.txt').write_text('a helper should never make folders')
         self.state.mkdir()
         (self.state / 'job.json').write_text(json.dumps(
             {'source': 'quickshare://receive', 'destination': str(self.dest),
@@ -335,6 +337,7 @@ class ReceiveTests(ReceiveCase):
         self.assertIn('Filing what an earlier run received', self.output)
         self.assertIn('Not received: half.mp4', self.output)
         self.assertIn('stray.bin: no accepted offer matches it', self.errors)
+        self.assertIn('adir: not a regular file (removed, never followed)', self.errors)
         self.assertEqual(code, 1, self.output + self.errors)
         self.assertEqual(self.dest_names(), ['.erawan-partial', 'kept.jpg', 'new.txt'])
         self.assertEqual(sorted(path.name for path in inbox.iterdir()), ['stray.bin'])

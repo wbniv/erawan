@@ -38,6 +38,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import stat
 import sys
@@ -419,7 +420,7 @@ class Receiver:
             if not stat.S_ISREG(details.st_mode):
                 kind = 'a symlink' if stat.S_ISLNK(details.st_mode) else 'not a regular file'
                 self.reject(f'{shown(name)}: {kind} (removed, never followed)')
-                (os.unlink if not stat.S_ISDIR(details.st_mode) else os.rmdir)(path)
+                (shutil.rmtree if stat.S_ISDIR(details.st_mode) else os.unlink)(path)
                 self.offers.pop(pairs.get(name), None)
                 continue
             problem = name_problem(name)
