@@ -64,7 +64,13 @@ with sync_playwright() as p:
                         mark(f"keeper{k}-action{a}")
                 s.locator(".js-keeper").select_option(str(n - 1))
                 if acts[-1]: s.locator(".js-action").select_option(acts[-1])
-            s.locator(".js-approve").click(); step += 1; mark("approved")
+            s.locator(".js-approve").click(); step += 1
+            # Approve starts playback. Freeze it and rewind the stage so every later state is
+            # a function of the stage and the seek position only, never of elapsed wall time.
+            if s.locator(".js-play").inner_text() == "Pause": s.locator(".js-play").click()
+            if not s.locator(".js-seek").is_disabled():
+                s.locator(".js-seek").evaluate("(e)=>{e.value='0';e.dispatchEvent(new Event('input',{bubbles:true}))}")
+            mark("approved")
             while not s.locator(".js-next").is_disabled():
                 for pct in (50, 100):
                     if not s.locator(".js-seek").is_disabled():
