@@ -651,7 +651,8 @@ own KDE Connect daemon over D-Bus (never mounted, paired or started): reachable
 (with its mount point, "not mounted", or a mount that does not answer within 5
 seconds, which a backup job remounts), no-sftp (the phone does not offer file
 browsing: turn on Filesystem expose), unreachable (open KDE Connect on the phone,
-on the same Wi-Fi; this host's firewall must pass TCP and UDP 1714-1764), or
+on the same Wi-Fi; if it is, run kdeconnect-cli --refresh here; this host's
+firewall must pass TCP and UDP 1714-1764), or
 firewall (a probe to the phone's last known address, taken from its KDE Connect
 mount, was rejected by this host's own packet filter). The probe runs only when
 that mount is not working, whether KDE Connect calls the phone unreachable or
