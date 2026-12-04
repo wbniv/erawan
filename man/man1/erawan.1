@@ -253,6 +253,8 @@ running Docker container, or Linux SSH rsync job, or resume an existing job. Cho
 remote, or Docker source. Validate the
 source, job binding, destination mount or listable remote ancestor, then
 print read-only plan and shell-ready run commands. It does not start a backup.
+A local folder on the system disk is offered with --allow-root-dest only when the
+flag would accept it, and only after a question that defaults to no.
 Use --destination to select a new destination without the menu, or --resume-job
 or --resume-state-dir to load a saved binding and catalog. Optional prompts
 cover filesystem boundaries, size and age selection, prune limits, transfer

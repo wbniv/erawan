@@ -600,5 +600,78 @@ class WizardTests(unittest.TestCase):
         self.assertIn('--storage-class off', wizard.plan_command(values))
 
 
+class RootDestWizardTests(unittest.TestCase):
+    """The wizard offers --allow-root-dest for a folder on the system disk, default no."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name).resolve()
+        self.home = self.root / 'home'
+        (self.home / 'Backups').mkdir(parents=True)
+        self.patches = [patch.dict(os.environ, {'HOME': str(self.home)}),
+                        patch.object(Path, 'is_mount', lambda path: path == Path('/')),
+                        patch.object(sys.modules['backup'], 'FSTAB', self.root / 'no-fstab')]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.directory.cleanup()
+
+    def choose(self, paths, answers):
+        values, asked = {}, []
+
+        def yes_no(label, default=False):
+            asked.append((label, default))
+            return answers.pop(0)
+        output = io.StringIO()
+        with patch.object(wizard, 'interactive_menu', return_value=None), \
+             patch.object(wizard, 'ask', side_effect=[str(path) for path in paths]), \
+             patch.object(wizard, 'yes_no', side_effect=yes_no), \
+             redirect_stdout(output), redirect_stderr(output):
+            wizard.choose_local_destination(values)
+        return values, asked, output.getvalue()
+
+    def test_offered_with_default_no_and_added_to_both_commands(self):
+        dest = self.home / 'Backups' / 'documents'
+        values, asked, output = self.choose([dest], [True])
+        self.assertEqual(asked, [('Back up to the system disk anyway (adds --allow-root-dest)?',
+                                  False)])
+        self.assertEqual((values['dest'], values['allow_root_dest']), (str(dest), True))
+        self.assertNotIn('dest_mount', values)
+        self.assertIn('is on the system disk (the root filesystem)', output)
+        self.assertIn(f'On the system disk by choice: {dest}', output)
+        values.update(job='documents', source=str(self.home / 'Documents'),
+                      exclude=str(self.root / 'exclude.txt'), require_mount=False, options={},
+                      provider='local')
+        self.assertIn('--allow-root-dest', wizard.commands(values))
+        self.assertIn('--allow-root-dest', wizard.plan_command(values))
+        values.pop('allow_root_dest')
+        self.assertNotIn('--allow-root-dest', wizard.commands(values))
+
+    def test_declined_or_refused_folders_are_asked_again(self):
+        first, second = self.home / 'Backups' / 'one', self.home / 'Backups' / 'two'
+        values, asked, output = self.choose([first, '/var/tmp/erawan-wizard', second],
+                                            [False, True])
+        self.assertEqual(len(asked), 2)
+        self.assertIn('✗ --allow-root-dest: /var/tmp/erawan-wizard is inside /var, a system folder',
+                      output)
+        self.assertEqual(values['dest'], str(second))
+
+    def test_a_bound_root_job_validates_only_with_the_flag(self):
+        dest = self.home / 'Backups' / 'documents'
+        source = self.home / 'Documents'
+        source.mkdir()
+        state, excludes = self.root / 'state', self.root / 'exclude.txt'
+        state.mkdir()
+        bind_job(state, source, str(dest), excludes, False, Path('/'))
+        self.assertTrue(wizard.json.loads((state / 'job.json').read_text())['allow_root_dest'])
+        validate_job_arguments(source, state, excludes, str(dest), False, Path('/'),
+                               allow_root=True)
+        with self.assertRaisesRegex(ValueError, 'dedicated directory below --dest-mount'):
+            validate_job_arguments(source, state, excludes, str(dest), False, Path('/'))
+
+
 if __name__ == '__main__':
     unittest.main()

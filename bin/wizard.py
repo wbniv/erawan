@@ -16,7 +16,8 @@ import subprocess
 import sys
 from datetime import date
 
-from backup import (check_local_destination, infer_destination_mount, infer_source_mount, parse_age,
+from backup import (RootFilesystemRefused, check_local_destination, check_root_destination,
+                    infer_destination_mount, infer_source_mount, parse_age,
                     parse_size, resolve_state_dir, transfer_parallelism,
                     validate_job_arguments)
 from browser import pick_directory
@@ -281,7 +282,7 @@ def choose_provider(values):
     if selection is not None:
         chosen = ('r2', 's3', 'local', 'remote', 'docker', 'ssh', 'gdrive')[selection]
         if values.get('provider') not in (None, chosen):
-            for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount'):
+            for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount', 'allow_root_dest'):
                 values.pop(key, None)
         values['provider'] = chosen
         say('  ✓ Destination: ' + {'r2': 'Cloudflare R2', 's3': 'AWS S3',
@@ -311,13 +312,13 @@ def choose_provider(values):
             return
         if choice in ('1', 'r2', 'cloudflare'):
             if values.get('provider') not in (None, 'r2'):
-                for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount'):
+                for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount', 'allow_root_dest'):
                     values.pop(key, None)
             values['provider'] = 'r2'
             return
         if choice in ('2', 's3', 'aws'):
             if values.get('provider') not in (None, 's3'):
-                for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount'):
+                for key in ('remote', 'bucket', 'profile', 'region', 'dest', 'dest_mount', 'allow_root_dest'):
                     values.pop(key, None)
             values['provider'] = 's3'
             return
@@ -375,11 +376,16 @@ def choose_local_destination(values):
         try:
             mount = infer_destination_mount(target)
             check_local_destination(target, mount)
+        except RootFilesystemRefused:
+            if offer_root_destination(values, target):
+                return
+            continue
         except (OSError, RuntimeError, ValueError) as exc:
             say(f'  ✗ {exc}', 'bad')
             continue
         say(f'  ✓ Mounted and writable: {mount}', 'good')
         values['dest'] = str(target)
+        values.pop('allow_root_dest', None)
         if yes_no('Pin this destination mount in the run command?', True):
             while True:
                 entered = Path(ask('Destination mount', str(mount))).expanduser().resolve()
@@ -393,6 +399,26 @@ def choose_local_destination(values):
         else:
             values.pop('dest_mount', None)
         return
+
+
+def offer_root_destination(values, target):
+    """A folder on the system disk: explain the guard and offer --allow-root-dest (default no)."""
+    try:
+        check_root_destination(target, require_empty=values.get('mode') != 'resume')
+        check_local_destination(target, Path('/'), allow_root=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        say(f'  ✗ {exc}', 'bad')
+        return False
+    say(f'  ⚠ {target} is on the system disk (the root filesystem). Erawan refuses that by '
+        "default, so a missing USB drive can't send the copy to the laptop's own disk. A copy "
+        'here is lost if this disk fails.', 'warn')
+    if not yes_no('Back up to the system disk anyway (adds --allow-root-dest)?', False):
+        return False
+    values['dest'] = str(target)
+    values['allow_root_dest'] = True
+    values.pop('dest_mount', None)
+    say(f'  ✓ On the system disk by choice: {target}', 'good')
+    return True
 
 
 def choose_remote_destination(values):
@@ -965,7 +991,8 @@ def choose_job(values):
             validate_job_arguments(source, state, exclude, dest, values['require_mount'],
                                    destination_mount=(Path(values['dest_mount']) if
                                                       values.get('dest_mount') else None),
-                                   one_file_system=values['options'].get('one_file_system', False))
+                                   one_file_system=values['options'].get('one_file_system', False),
+                                   allow_root=bool(values.get('allow_root_dest')))
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         say(f'  ✗ {exc}', 'bad')
         say('  Type :back for an earlier step, or press Enter to edit this step.')
@@ -1019,7 +1046,9 @@ def choose_resume(values):
                   bucket=None if Path(dest).is_absolute() or is_docker(dest) or dest.startswith('ssh://') else
                   dest.split(':', 1)[1].split('/', 1)[0],
                   require_mount=bool(binding.get('require_mount')),
-                  dest_mount=binding.get('destination_mount'),
+                  dest_mount=(None if binding.get('allow_root_dest') else
+                              binding.get('destination_mount')),
+                  allow_root_dest=bool(binding.get('allow_root_dest')),
                   provider='local' if Path(dest).is_absolute() else 'docker' if is_docker(dest) else
                   'ssh' if dest.startswith('ssh://') else
                   ('r2' if remote_settings(dest.split(':', 1)[0]).get('provider', '').lower()
@@ -1419,16 +1448,19 @@ def verify(values):
                                    destination_mount=(Path(values['dest_mount']) if
                                                       values.get('dest_mount') else None),
                                    one_file_system=bool(values.get('options', {}).get(
-                                       'one_file_system')))
+                                       'one_file_system')),
+                                   allow_root=bool(values.get('allow_root_dest')))
         except (OSError, RuntimeError, ValueError) as exc:
             failures.append(str(exc))
             say(f'  ✗ {exc}', 'bad')
     if values['provider'] == 'local':
         try:
+            allow_root = bool(values.get('allow_root_dest'))
             mount = (Path(values['dest_mount']) if values.get('dest_mount') else
-                     infer_destination_mount(values['dest']))
-            check_local_destination(values['dest'], mount)
-            say(f'  ✓ Destination mount is writable: {mount}', 'good')
+                     infer_destination_mount(values['dest'], allow_root=allow_root))
+            check_local_destination(values['dest'], mount, allow_root=allow_root)
+            say('  ✓ Destination is on the system disk by choice (--allow-root-dest)'
+                if mount == Path('/') else f'  ✓ Destination mount is writable: {mount}', 'good')
         except (OSError, RuntimeError, ValueError) as exc:
             failures.append(str(exc))
             say(f'  ✗ {exc}', 'bad')
@@ -1532,6 +1564,8 @@ def commands(values):
         options.append(['--require-mount'])
     if values.get('dest_mount'):
         options.append(['--dest-mount', values['dest_mount']])
+    if values.get('allow_root_dest'):
+        options.append(['--allow-root-dest'])
     if values.get('drive_docs'):
         options.append(['--drive-docs', values['drive_docs']])
     for key in ('one_file_system', 'min_size', 'max_size', 'min_age', 'max_age',
@@ -1629,6 +1663,8 @@ def plan_command(values):
                 options.append('--one-file-system')
             elif value is not None and value is not False:
                 options += ['--' + key.replace('_', '-'), str(value)]
+    if values.get('allow_root_dest'):
+        options.append('--allow-root-dest')
     options += [part for group in window_options(values) for part in group]
     options += [part for group in ssh_control_options(values) for part in group]
     for key in ('chunk_size', 'upload_concurrency', 'storage_class'):
@@ -1657,6 +1693,8 @@ def review(values):
         say(f'  {label:15} {value}')
     if values.get('dest_mount'):
         say(f'  {"Dest mount":15} {values["dest_mount"]}')
+    if values.get('allow_root_dest'):
+        say(f'  {"Root dest":15} yes (--allow-root-dest)', 'warn')
     mode = values.get('verify_mode', 'auto')
     effective = effective_verification(values, mode)
     say(f'  {"Verification":15} {effective}' + (' (auto)' if mode == 'auto' else ''))
