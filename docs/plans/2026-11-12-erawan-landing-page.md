@@ -213,3 +213,11 @@ Build and review locally first. For public launch, review the intended public tr
 - [ ] No internal design commentary, invented performance claim, or unapproved mascot appears in the visitor-facing design.
 
 Mockup sources: [generator](2026-11-12-erawan-landing-page/render-mockups.py), [desktop SVG](2026-11-12-erawan-landing-page/desktop.svg), [mobile SVG](2026-11-12-erawan-landing-page/mobile.svg), [flow SVG](2026-11-12-erawan-landing-page/visitor-flow.svg). The [60-example idea bank](2026-11-12-page-two-use-case-ideas.md) supplies the editorial candidates. The [progress visual generator](../../scripts/render-progress-visuals.py) produces the underlying demo screens. The [A4 overview and use cases](../one-sheet/erawan-a4.pdf) is a separate companion deliverable.
+
+
+## 2026-12-05 — connectivity and A4 refresh
+
+- [x] Will requested Backup connectivity as section 2 immediately after the intro, with Start in the wizard as section 3, then the workflow picker and examples. Updated indri.studio in its own checkout; split SMB/CIFS, WebDAV and FTP, named Termux/SFTP and explicitly unsupported MTP and wireless ADB. User guide reviewed against the matrix; no CLI behavior changed.
+- [x] Regenerated the two-page A4 from `docs/one-sheet/erawan-a4.html`: Drive destination support, phone routes, local destination opt-in and public MIT repository wording now reflect the user guide. Wizard commands follow the table. Inspected both rasterized PDF pages: no split rows, stranded headings or footer overflow. Copied the PDF into the site.
+
+Design review follows the shared [Alan Cooper filter](/home/will/docs/howtos/alan-cooper-design-filter.md): visitors can check their endpoints before reading examples, then find the wizard. This order is explicit user evidence; existing responsive tables and workflow anchors remain. Detailed site review: `docs/plans/2026-12-05-erawan-connectivity.md` in indri.studio.
