@@ -112,6 +112,8 @@ Otherwise `--yes` accepts, or the person answers at the terminal; with no termin
 | 2 | Usage error, job conflict, or no helper; nothing is created |
 | 4 | An accepted transfer didn't finish, the helper exited on its own, or a cap stopped it |
 
+**Limit: a file must arrive within about 30 s.** Nearby Connections sends a KEEP_ALIVE frame every 5 s and closes the connection when nothing arrives from the receiver for 30 s (`No incoming frames were processed within the KeepAlive timeout(30000 ms)` in the phone's log). `quickshare-cli-py` `891c73b` has no keep-alive code, so a file that takes longer fails with `outcome=sender_disconnected`, which Erawan reports as "The phone stopped sending". At 2.86 MB/s that is about 90 to 100 MB. Erawan can't fix it from outside the helper: it never vendors or patches the helper.
+
 ## Scope and interfaces
 
 Erawan is a Linux command-line program with rclone and SSH rsync backup transports. It has one writer process per job, a read-only progress/remaining-file interface, and an editable UTF-8 exclusion file. The public entry point is `bin/erawan`; its subcommands dispatch to the Python programs in `bin/`. Python 3.10 or newer is required for the path APIs used here.

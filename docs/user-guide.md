@@ -532,6 +532,8 @@ Nothing in DEST is ever replaced. If `photo.jpg` already exists with different c
 - With `--once`, it exits with status 4.
 - Run the same command again and send the missing files from the phone.
 
+**Large files fail.** The Quick Share helper doesn't send the keep-alive frames the phone expects, so the phone hangs up after about 30 seconds of silence and Erawan reports "The phone stopped sending". Over ordinary home Wi‑Fi (about 3 MB/s on the test phone) that limits a file to roughly 90 to 100 MB. Send smaller files, or copy large ones with a [`kdeconnect://` or `adb://` job](#android-phone-paths) instead. This was found on 2026‑12‑04 with a Pixel 8 Pro and `quickshare-cli-py` `891c73b`; the cause and the phone's own log are in plan step 26.
+
 Leftovers from a run that was killed are filed, or cleaned away, when the job next starts.
 
 **Exit status.**
