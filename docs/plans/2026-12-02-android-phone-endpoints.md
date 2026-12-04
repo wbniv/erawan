@@ -477,21 +477,54 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
 
     **PASS.** No `mermaid.ink render failed` warning.
 
-14. **PENDING (needs the Pixel on Wi‑Fi, KDE Connect paired, All files access on).** `erawan phone list` shows the Pixel as `reachable` with a `backup plan` line, and never mounts it.
+14. `erawan phone list` shows the Pixel as `reachable` with a `backup plan` line, and never mounts it. Run 2026‑12‑04 (Pixel on Wi‑Fi, KDE Connect paired).
 
     ```text
     $ erawan phone list; echo "exit=$?"
+    📶 KDE Connect phones (Wi-Fi, no developer options)
+      ● reachable    Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                     mounted at /run/user/1000/3c0ced8d48eb48be817773b3034137a7
+      Use it:
+        erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/DCIM' DEST
+    exit=0
     $ erawan phone list --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["kdeconnect"]["phones"])'
+    [{'id': '3c0ced8d48eb48be817773b3034137a7', 'name': 'Pixel 8 Pro', 'type': 'phone', 'paired': True, 'reachable': True, 'state': 'reachable', 'mounted': True, 'mount_point': '/run/user/1000/3c0ced8d48eb48be817773b3034137a7', 'address': '192.168.4.35', 'probe': None}]
+    # never mounts: unmount through the daemon, list, check isMounted
+    $ busctl ... sftp unmount; busctl ... sftp isMounted
+    b false
+    $ erawan phone list      (after the unmount)
+      ● reachable    Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                     not mounted (a backup job mounts it)
+                     Last mount error: Permissions missing: filesystem access
+    $ busctl ... sftp isMounted
+    b false
     ```
 
-15. **PENDING (Pixel on Wi‑Fi).** `erawan backup plan` lists the same files as a listing through the mount. Push a 3‑file fixture first (USB, as in step 5), or use any small folder.
+    **PASS.** The listing never mounted the phone (`isMounted` stayed false). **Finding:** the daemon's `getMountError` still returned "Permissions missing: filesystem access" after `mountAndWait` returned `true` and `/run/user/1000/<id>/storage` appeared. The error is stale, so `phone list` shows a misleading "Fix, on the phone" hint on an unmounted phone that mounts fine. To fix: show the error only when `mountAndWait` fails, or when `isMounted` is false after a mount attempt.
+
+15. `erawan backup plan` lists the same files as a listing through the mount. Run 2026‑12‑04 on `Documents` (3 files, an existing small folder: the step 5 fixture had been removed from the phone, and a read‑only source must not push one over Wi‑Fi).
 
     ```text
     $ erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Download/erawan-fixture' ~/tmp/kde-test --limit 0
-    $ ID=3c0ced8d48eb48be817773b3034137a7; /usr/bin/find "/run/user/$(id -u)/$ID/storage/emulated/0/Download/erawan-fixture" -type f | wc -l
+    $ ID=3c0ced8d48eb48be817773b3034137a7; /usr/bin/find "/run/user/$(id -u)/$ID/storage/emulated/0/Documents" -type f | wc -l
+    3
+    $ erawan backup plan 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Documents' ~/tmp/kde-test --limit 0; echo "exit=$?"
+    SOURCE	kdeconnect://Pixel 8 Pro/storage/emulated/0/Documents
+    PHONE	📱 Pixel 8 Pro 3c0ced8d48eb48be817773b3034137a7 · KDE Connect over Wi-Fi · mounted at /run/user/1000/3c0ced8d48eb48be817773b3034137a7
+    COPY	3 files in 1 batches · read through KDE Connect's SFTP mount (about 3 MB/s over Wi-Fi)
+    PHONE_VERIFY	SHA-256 of the bytes read through the mount vs SHA-256 of each copy
+    PHONE_SOURCE	never modified (no --delete-source-after-verify for phones)
+    COPY_OR_SKIP	3 files	820,489 source bytes
+    VERIFY	3 files	820,489 source bytes
+    693250	COPY_OR_SKIP	20240710 Spain hotel.pdf	remote equality unknown
+    127239	COPY_OR_SKIP	Puesto de inspección fronterizo.pdf	remote equality unknown
+    0	COPY_OR_SKIP	.19af23407bb8203dcc920c98bba56c32.obb	remote equality unknown
+    exit=0
     ```
 
-16. **PENDING (Pixel on Wi‑Fi; USB for the cross‑check).** `erawan backup run` of the fixture copies all three; the SHA‑256 of each copy equals the phone's own `sha256sum` over adb (a cross‑check `kdeconnect://` cannot make by itself), and the phone's listing is unchanged.
+    **PASS.** The plan's 3 files (820 489 bytes) match the 3 files `find` sees through the mount.
+
+16. **PARTLY RUN 2026‑12‑04 (Wi‑Fi half passes; the adb cross‑check is still PENDING: it needs adb and USB).** `erawan backup run` of the fixture copies all three; the SHA‑256 of each copy equals the phone's own `sha256sum` over adb (a cross‑check `kdeconnect://` cannot make by itself), and the phone's listing is unchanged.
 
     ```text
     $ adb -d shell 'cd /storage/emulated/0/Download/erawan-fixture && find . -type f -exec stat -c "%n %s %Y" {} + && find . -type f -exec sha256sum {} +' > before.txt
@@ -499,6 +532,23 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
     $ (cd /run/media/will/worktrees/erawan-kde-fixture-dest && /usr/bin/find . -type f -exec sha256sum {} +)
     $ adb -d shell 'cd /storage/emulated/0/Download/erawan-fixture && find . -type f -exec stat -c "%n %s %Y" {} + && find . -type f -exec sha256sum {} +' > after.txt; diff before.txt after.txt
     ```
+
+    Wi‑Fi half, run on `Documents` with a tmpfs destination (`/dev/shm/erawan-kde-dest`; the `worktrees` drive was not mounted, and the destination must be below a non‑root mounted filesystem):
+
+    ```text
+    $ erawan backup run 'kdeconnect://Pixel 8 Pro/storage/emulated/0/Documents' /dev/shm/erawan-kde-dest --state-dir <scratch>; echo "exit=$?"
+    ✓ Verified 3 files from 📱 kdeconnect://Pixel 8 Pro/storage/emulated/0/Documents (SHA-256 of each copy equals the SHA-256 of the bytes read through KDE Connect). The phone was not modified.
+    exit=0
+    $ (cd /dev/shm/erawan-kde-dest && sha256sum -- * .[!.]*)
+    df50c6039927a22f86d775d64da9935228a65c8509b88729c38303019b0bb347  20240710 Spain hotel.pdf
+    0a2399ab59241394610da4c670302148d079707c78876ed464db55f37e3abe6d  Puesto de inspección fronterizo.pdf
+    e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  .19af23407bb8203dcc920c98bba56c32.obb
+    $ (cd "$MOUNT/Documents" && sha256sum -- * .[!.]*)     # identical three hashes
+    $ find "$MOUNT/Documents" -type f | wc -l              # same listing as before the run
+    3
+    ```
+
+    **PASS (Wi‑Fi half).** All three copies equal the bytes read through the mount, and the phone's listing is unchanged. **Not yet shown:** that those bytes equal what is stored on the phone; that needs `sha256sum` over adb with the Pixel on USB (adb is not on this machine's PATH, and the coordinator lists the Pixel, so the cross‑check needs `--allow-managed` or `ERAWAN_COORDINATOR_CLI=`).
 
 17. **PENDING (Pixel on Wi‑Fi).** A dropped connection remounts or stops cleanly: start a run of a folder of a few hundred MB, switch Wi‑Fi off on the phone during a batch, switch it back on. The run either remounts and finishes (`mountAndWait` again) or stops with exit 4 and "Open KDE Connect on the phone"; rerunning the same command finishes, and every copy's SHA‑256 matches step 16's method.
 
