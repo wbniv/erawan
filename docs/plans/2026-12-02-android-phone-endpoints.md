@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Step 16's adb cross‑check passed too (2026‑12‑04). **Step 18's two defects and step 14's stale mount error fixed 2026‑12‑04** (a blocked stat of the half‑dead sshfs mount was the hang; see *Phone doctor: deadline, bounded stat, probe for a reachable phone* under Design notes). The rerun on the Pixel is step 28, PENDING. **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14, 15 and 17 and the Wi‑Fi half of 16 pass on the real Pixel (2026‑12‑04, VPN off). Step 18 ran partly (the probe names a local reject rule; `phone list` itself did not, and hung once: two defects, see step 18). Step 16's adb cross‑check passed too (2026‑12‑04). **Step 18's two defects and step 14's stale mount error fixed 2026‑12‑04 in `8eae260`** (a blocked stat of the half‑dead sshfs mount was the hang; see *Phone doctor: deadline, bounded stat, probe for a reachable phone* under Design notes). The rerun on the Pixel is step 28, PENDING. **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -545,7 +545,7 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
         Allow TCP and UDP 1714–1764 to and from 192.168.4.61 in its firewall.
     ```
 
-    **PASS** (fake daemon; the real run is step 14).
+    **PASS** (fake daemon; the real run is step 14). **Changed in `8eae260`:** the doctor no longer prints the last mount error or the All files access fix under a phone that isn't mounted (the daemon's error is stale after a good mount, see step 14).
 
 13. Every phase 1b doc row is done: `grep -c 'kdeconnect://' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1` finds them, and the README and user guide render with no warnings.
 
@@ -587,6 +587,8 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
     ```
 
     **PASS.** The listing never mounted the phone (`isMounted` stayed false). **Finding:** the daemon's `getMountError` still returned "Permissions missing: filesystem access" after `mountAndWait` returned `true` and `/run/user/1000/<id>/storage` appeared. The error is stale, so `phone list` shows a misleading "Fix, on the phone" hint on an unmounted phone that mounts fine. To fix: show the error only when `mountAndWait` fails, or when `isMounted` is false after a mount attempt.
+
+    **Fixed in `8eae260`:** `phone list` no longer reads `getMountError`; only a failed `mount()` (a backup job's `mountAndWait` returning false) reports it. Regression test: `test_a_stale_mount_error_is_never_shown_under_a_phone_that_is_not_mounted`.
 
 15. `erawan backup plan` lists the same files as a listing through the mount. Run 2026‑12‑04 on `Documents` (3 files, an existing small folder: the step 5 fixture had been removed from the phone, and a read‑only source must not push one over Wi‑Fi).
 
@@ -715,6 +717,8 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     1. **`phone list` hung for over 60 s** on its first call while the kernel still listed the now‑dead sshfs mount. The likeliest cause is `is_live()` (`os.stat` of the mount root blocking on a half‑dead sshfs); not proven, because the same call took 1.2 s once the kernel row had gone. A bounded stat would fix it.
     2. **A reachable phone that this host's firewall blocks is shown as `reachable … not mounted (a backup job mounts it)`**, with no firewall advice; the job then fails at mount time. The probe should also run when the daemon says reachable but there is a known address and the mount is not live.
 
+    **Fixed in `8eae260`** (design and evidence: *Phone doctor: deadline, bounded stat, probe for a reachable phone* under Design notes). (1) The hang was the stat of the half‑dead sshfs mount, reproduced with fakes: the old `phones()` took exactly as long as that stat blocked, and sshfs (`ServerAliveInterval=30`) gives up only after about 90&nbsp;s. The 1.2&nbsp;s later calls still had the mount row (the JSON shows the address); their stat failed fast once ssh had given up. The stat is now bounded at 5&nbsp;s, and the whole KDE Connect check at 10&nbsp;s. (2) The probe now also runs for a reachable phone with a known address and a mount that isn't live. Regression tests: `DoctorDeadlineTests`, `test_a_reachable_phone_with_a_dead_mount_is_probed_and_the_firewall_named`. Real‑phone rerun: step 28.
+
     ```text
     $ PHONE=192.168.4.35
     $ sudo nft add table inet erawan_probe_test
@@ -724,7 +728,7 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     $ sudo nft delete table inet erawan_probe_test
     ```
 
-28. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 18 again, with the fixes in *Phone doctor: deadline, bounded stat, probe for a reachable phone* (Design notes). Numbered after the phase 1c steps so their numbers stay. Expected: with the reject rule in place, every `phone list` returns within the KDE Connect deadline (10&nbsp;s for that section; the whole command well under 15&nbsp;s) and exits 0. While the kernel still lists the phone's mount row, each call shows `✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`. Once the row has gone, there is no address left to probe, so the plain advice is expected: record when that happens. After the rule is removed, the table is gone and the phone is `reachable` again.
+28. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 18 again, with the fixes from `8eae260` (*Phone doctor: deadline, bounded stat, probe for a reachable phone*, under Design notes). Numbered after the phase 1c steps so their numbers stay. Expected: with the reject rule in place, every `phone list` returns within the KDE Connect deadline (10&nbsp;s for that section; the whole command well under 15&nbsp;s) and exits 0. While the kernel still lists the phone's mount row, each call shows `✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`. Once the row has gone, there is no address left to probe, so the plain advice is expected: record when that happens. After the rule is removed, the table is gone and the phone is `reachable` again.
 
     ```text
     $ ID=3c0ced8d48eb48be817773b3034137a7; PHONE=192.168.4.35
