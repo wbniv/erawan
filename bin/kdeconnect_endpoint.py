@@ -345,6 +345,19 @@ def mount(device_id: str) -> str:
     reached; the job can resume once it is.
     """
     try:
+        return _mount(device_id)
+    except PhoneUnavailable:
+        raise
+    except RuntimeError as exc:
+        # The daemon answered an error, or not at all ("Connection timed out" when the
+        # phone left Wi-Fi mid-call). That is the phone being away, not a fault in Erawan:
+        # stop with the same exit code and advice as every other unreachable-phone case.
+        raise PhoneUnavailable(f'KDE Connect lost the phone ({exc}): open KDE Connect on the '
+                               'phone, on the same Wi-Fi, and rerun the same command') from exc
+
+
+def _mount(device_id: str) -> str:
+    try:
         info = device_info(device_id)
     except KdeConnectMissing as exc:
         raise PhoneUnavailable(str(exc)) from exc

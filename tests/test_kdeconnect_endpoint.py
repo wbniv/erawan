@@ -291,6 +291,18 @@ class DbusTests(unittest.TestCase):
                 kde.mount(DEVICE)
             self.assertLessEqual(set(fake.methods()), ALLOWED)
 
+    def test_a_daemon_call_that_times_out_mid_run_is_the_phone_being_away(self):
+        # Step 17 on the real Pixel: Wi-Fi off during a batch made the daemon answer
+        # "Connection timed out", which escaped as a bare RuntimeError (exit 2, a usage dump).
+        for method in ('isMounted', 'unmount', 'mountAndWait'):
+            with self.subTest(method=method), FakeKdeConnect(self.root) as fake:
+                kde.mount(DEVICE)
+                fake.mountinfo.write_text('')  # stale: the kernel no longer serves it
+                fake.update(DEVICE, call_fails=[method])
+                with self.assertRaisesRegex(adb_endpoint.PhoneUnavailable,
+                                            'lost the phone.*Connection timed out.*open KDE'):
+                    kde.mount(DEVICE)
+
 
 NO_REJECTION = {'port': kde.PORT, 'verdict': 'none', 'detail': 'no rejection seen'}
 

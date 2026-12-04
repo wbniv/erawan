@@ -90,6 +90,9 @@ def main():
     if object_path.endswith('/sftp') and not device.get('sftp', True):
         print(f"Call failed: No such object path '{object_path}'", file=sys.stderr)
         return 1
+    if method in device.get('call_fails', []):
+        print('Call failed: Connection timed out', file=sys.stderr)
+        return 1
     if method == 'isMounted':
         answer('b', [bool(device.get('mounted'))])
     elif method == 'mountPoint':
