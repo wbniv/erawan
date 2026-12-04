@@ -102,6 +102,8 @@ To copy to a mounted card or drive, give `--dest` an absolute directory below it
 erawan backup run /data/photos /run/media/user/CARD/photos
 ```
 
+A destination on the system disk (the root filesystem) is refused, so a missing drive can't redirect the copy there. On a one‑partition laptop, where the home folder is on the system disk too, add `--allow-root-dest` to use a new or empty folder inside your home folder on purpose; the job records it and needs the flag on every run ([details](docs/user-guide.md#copy-to-a-mounted-local-filesystem)). `erawan phone receive` takes the same flag.
+
 `--exclude-file` is optional. New jobs create an empty `exclude.txt` in their state directory; existing jobs reuse their bound file. `--dest-mount` remains available when you want to name the expected mount explicitly. The wizard can prepare this local job too: choose **Mounted local drive or card**.
 
 In another terminal, watch the job:

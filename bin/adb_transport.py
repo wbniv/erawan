@@ -62,18 +62,24 @@ def destination(args, state, excludes, backup):
         raise ValueError('An Android phone source copies to a local or mounted directory for '
                          'now; give an absolute --dest path')
     dest = Path(args.dest).resolve()
-    mount = args.dest_mount.resolve() if args.dest_mount else backup.infer_destination_mount(dest)
-    device = backup.check_local_destination(dest, mount)
+    mount, device = backup.local_destination(dest, args.dest_mount,
+                                             getattr(args, 'allow_root_dest', False), state)
     if state.is_relative_to(dest) or excludes.is_relative_to(dest):
         raise ValueError('Local --dest must be separate from state and exclusion file')
     return dest, mount, device
 
 
-def check_binding(state, source, dest, excludes):
-    """Compare with a saved job binding without writing; the wizard calls this too."""
+def check_binding(state, source, dest, excludes, root_dest=False):
+    """Compare with a saved job binding without writing; the wizard calls this too.
+
+    ``root_dest``: DEST is on the system disk by --allow-root-dest. The key is
+    added only then, so other phone jobs keep their bindings unchanged.
+    """
     binding = {'source': source.location, 'destination': str(dest),
                'exclusion_file': str(excludes), 'transport': source.transport,
                source.identity_key: source.identity}
+    if root_dest:
+        binding['allow_root_dest'] = True
     path = state / 'job.json'
     if path.exists():
         previous = json.loads(path.read_text())
@@ -91,8 +97,8 @@ def check_binding(state, source, dest, excludes):
     return binding
 
 
-def bind(state, source, dest, excludes, backup):
-    binding = check_binding(state, source, dest, excludes)
+def bind(state, source, dest, excludes, backup, root_dest=False):
+    binding = check_binding(state, source, dest, excludes, root_dest)
     if not (state / 'job.json').exists():
         backup.atomic_json(state / 'job.json', binding)
     return binding
@@ -218,7 +224,8 @@ def stopped(state, source, dest, args, backup, exc, batch_number, batch_total, v
     print(f'✗ Stopped after batch {batch_number} of {batch_total}: {exc}', file=sys.stderr)
     print(f'  Nothing was deleted. {verified_count:,} files copied and verified so far.',
           file=sys.stderr)
-    resume = f'erawan backup run {source.location} "{dest}" --job {state.name}'
+    resume = (f'erawan backup run {source.location} "{dest}" --job {state.name}' +
+              (' --allow-root-dest' if getattr(args, 'allow_root_dest', False) else ''))
     if isinstance(exc, PhoneEndpointChanged):
         print(f'  {source.replug_text} and resume:', file=sys.stderr)
         print(f'    {resume}', file=sys.stderr)
@@ -238,7 +245,10 @@ def run(args, source, state, excludes, options, backup):
     with (state / 'runner.lock').open('w') as lock:
         import fcntl
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        bind(state, source, dest, excludes, backup)
+        bind(state, source, dest, excludes, backup, root_dest=mount == backup.ROOT)
+        if mount == backup.ROOT:
+            backup.log(state, f'⚠ {dest} is on the system disk (--allow-root-dest): '
+                       'this copy is lost if that disk fails.')
         if source.transport == 'adb' and source.serial in source.allow_managed and \
                 source.serial in adb_endpoint.coordinator_lookup()['devices']:
             backup.log(state, f'Phone {source.serial} is managed by the device coordinator; '
@@ -257,6 +267,7 @@ def run(args, source, state, excludes, options, backup):
                       exclusion_file=str(excludes), phase='starting', pid=os.getpid(),
                       verification_mode=source.verification(args.verify_mode),
                       transport=source.transport, **source.status_fields(details),
+                      allow_root_dest=mount == backup.ROOT,
                       verification_required=True, verified_files=0, completed=None)
         filters = {key: options.get(key) for key in
                    ('min_size', 'max_size', 'min_age', 'max_age', 'reference_time')}
@@ -298,7 +309,8 @@ def run(args, source, state, excludes, options, backup):
                     break
                 try:
                     source.check()
-                    backup.check_local_destination(dest, mount, device)
+                    backup.check_local_destination(dest, mount, device,
+                                                   allow_root=mount == backup.ROOT)
                     moved += copy_batch(source, batch, staging, dest, verified, state, backup,
                                         args.verify_mode)
                 except (PhoneEndpointChanged, PhoneUnavailable) as exc:

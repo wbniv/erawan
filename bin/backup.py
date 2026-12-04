@@ -1237,6 +1237,10 @@ def check_job_binding(state, source, dest, excludes, require_mount,
         binding['source_mount_device'] = device
     if destination_mount is not None:
         binding['destination_mount'] = str(destination_mount)
+        if Path(destination_mount).resolve() == ROOT:
+            # Only --allow-root-dest gets a job here; the key is absent otherwise,
+            # so jobs that never used the flag keep their bindings unchanged.
+            binding['allow_root_dest'] = True
     if one_file_system:
         binding['one_file_system'] = True
     if isinstance(source, RemoteSource):
@@ -1305,15 +1309,96 @@ def check_job_binding(state, source, dest, excludes, require_mount,
     return binding
 
 
-def infer_destination_mount(dest):
-    """Find the filesystem containing a local destination's parent directory."""
+ROOT = Path('/')
+# Never a backup destination, even with --allow-root-dest. A second guard: the
+# home-folder rule in check_root_destination() already excludes all of them.
+SYSTEM_TREES = tuple(Path(path) for path in (
+    '/bin', '/boot', '/dev', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/opt', '/proc',
+    '/run', '/sbin', '/snap', '/srv', '/sys', '/usr', '/var'))
+FSTAB = Path('/etc/fstab')
+ROOT_REFUSAL = ('Local --dest must be below a mounted filesystem, not the root filesystem; '
+                'to write to the system disk on purpose, add --allow-root-dest')
+
+
+class RootFilesystemRefused(ValueError):
+    """A local destination is on the root filesystem and --allow-root-dest was not given."""
+
+
+def nearest_mount(dest):
+    """The mount holding a destination's parent directory (``/`` at worst)."""
     target = Path(dest).resolve()
     for parent in target.parents:
         if parent.is_mount():
-            if parent == Path('/'):
-                raise ValueError('Local --dest must be below a mounted filesystem, not the root filesystem')
             return parent
     raise RuntimeError(f'Cannot find a mount for local destination: {target}')
+
+
+def infer_destination_mount(dest, allow_root=False):
+    """Find the filesystem containing a local destination's parent directory."""
+    mount = nearest_mount(dest)
+    if mount == ROOT and not allow_root:
+        raise RootFilesystemRefused(ROOT_REFUSAL)
+    return mount
+
+
+def fstab_mount_points(path=None):
+    """Mount points /etc/fstab declares (swap and none skipped, octal escapes decoded)."""
+    try:
+        lines = (FSTAB if path is None else path).read_text(errors='replace').splitlines()
+    except OSError:
+        return []
+    points = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 2 or fields[0].startswith('#') or not fields[1].startswith('/'):
+            continue
+        points.append(Path(re.sub(r'\\([0-7]{3})', lambda match: chr(int(match[1], 8)),
+                                  fields[1])))
+    return points
+
+
+def check_root_destination(dest, require_empty=False):
+    """Refuse a root-filesystem destination that --allow-root-dest still must not reach.
+
+    Accepted: a dedicated folder strictly inside the home folder, outside every
+    system tree, not at or below an fstab mount point that is not mounted now
+    (a missing drive), whose nearest existing folder the user owns and can
+    write. ``require_empty`` (a new backup job, which prunes) also needs the
+    folder to be new or empty.
+    """
+    target = Path(dest).resolve()
+    home = Path.home().resolve()
+    prefix = '--allow-root-dest: '
+    for tree in SYSTEM_TREES:
+        if target.is_relative_to(tree):
+            raise ValueError(f'{prefix}{target} is inside {tree}, a system folder')
+    if home == ROOT or any(home.is_relative_to(tree) for tree in SYSTEM_TREES):
+        raise ValueError(f'{prefix}your home folder {home} is a system folder; '
+                         'nothing on the system disk can be used')
+    if target == home:
+        raise ValueError(f'{prefix}{target} is your home folder; give a dedicated folder '
+                         f'inside it, such as {home / "Backups"}')
+    if not target.is_relative_to(home):
+        raise ValueError(f'{prefix}on the system disk, DEST must be a folder inside your '
+                         f'home folder ({home}); {target} is not')
+    for point in fstab_mount_points():
+        if point != ROOT and target.is_relative_to(point) and not point.is_mount():
+            raise ValueError(f'{prefix}{point} is where /etc/fstab mounts a filesystem, and it '
+                             'is not mounted now; mount it, or choose another folder')
+    existing = target
+    while not existing.exists() and not existing.is_symlink():
+        existing = existing.parent
+    if not existing.is_dir():
+        raise ValueError(f'{prefix}{existing} is not a folder')
+    owner = existing.stat().st_uid
+    if owner != os.geteuid():
+        raise ValueError(f'{prefix}{existing} belongs to another user; choose a folder you own')
+    if not os.access(existing, os.W_OK | os.X_OK):
+        raise ValueError(f'{prefix}you cannot write to {existing}')
+    if require_empty and existing == target and any(target.iterdir()):
+        raise ValueError(f'{prefix}{target} already holds files; a new job on the system disk '
+                         'needs a new or empty folder')
+    return target
 
 
 def infer_source_mount(source):
@@ -1338,15 +1423,26 @@ def check_source_mount(source, expected=None, expected_device=None):
     return mount, device
 
 
-def check_local_destination(dest, destination_mount, expected_device=None):
-    """Keep a local destination on its selected writable filesystem."""
+def check_local_destination(dest, destination_mount, expected_device=None, allow_root=False):
+    """Keep a local destination on its selected writable filesystem.
+
+    ``allow_root`` (--allow-root-dest, or a job that records it) lets the
+    selected filesystem be ``/``, for an acceptable folder only.
+    """
     mount = destination_mount.resolve()
     target = Path(dest).resolve()
-    if mount == Path('/') or target == mount or not target.is_relative_to(mount):
+    on_root = allow_root and mount == ROOT
+    if on_root:
+        check_root_destination(target)
+    elif mount == ROOT or target == mount or not target.is_relative_to(mount):
         raise ValueError('Local --dest must be a dedicated directory below --dest-mount')
     if not mount.is_mount():
         raise MountChanged(f'Destination is not mounted: {mount}')
-    if infer_destination_mount(dest) != mount or target.is_mount():
+    if infer_destination_mount(dest, allow_root=on_root) != mount or target.is_mount():
+        if on_root:
+            moved = target if target.is_mount() else nearest_mount(target)
+            raise MountChanged(f'{target} is no longer on the system disk: {moved} is a mount '
+                               'point now')
         raise ValueError(f'Local --dest must stay on the selected filesystem: {mount}')
     if os.statvfs(mount).f_flag & os.ST_RDONLY:
         raise RuntimeError(f'Destination is read-only: {mount}')
@@ -1356,13 +1452,88 @@ def check_local_destination(dest, destination_mount, expected_device=None):
     return device
 
 
+def saved_job_binding(state):
+    """A job's job.json, or None before its first run."""
+    path = Path(state) / 'job.json' if state is not None else None
+    return json.loads(path.read_text()) if path is not None and path.exists() else None
+
+
+def local_destination(dest, dest_mount=None, allow_root=False, state=None, require_empty=True):
+    """(mount, device) for an absolute local DEST, applying --allow-root-dest and the job's record.
+
+    The one entry point for backup run (any source), phone receive and the
+    wizard. A job whose job.json records ``allow_root_dest`` needs the flag on
+    every run; the flag never moves a job set up on another filesystem onto
+    the system disk; and a mount that appears at or above DEST later is a
+    different filesystem, so it is refused. ``require_empty`` asks a new job
+    on the system disk for a new or empty folder (receive jobs never delete,
+    so they pass False).
+    """
+    target = Path(dest).resolve()
+    saved = saved_job_binding(state)
+    name = Path(state).name if state is not None else 'this job'
+    recorded = bool(saved and saved.get('allow_root_dest'))
+    if recorded and not allow_root:
+        raise ValueError(f'Job {name} writes to {target} on the system disk (root filesystem); '
+                         'add --allow-root-dest to run it')
+    where = (saved or {}).get('destination_mount') or 'its own filesystem'
+    if allow_root and target == ROOT:
+        check_root_destination(target)
+    try:
+        mount = (Path(dest_mount).resolve() if dest_mount else
+                 infer_destination_mount(target, allow_root=allow_root))
+    except RootFilesystemRefused:
+        if saved is not None:
+            raise ValueError(f'Job {name} writes to {target} on {where}, which is not mounted '
+                             'now; mount it and run again') from None
+        raise
+    if saved is not None:
+        if recorded and mount != ROOT:
+            raise ValueError(f'Job {name} writes to the system disk, but {target} is now on '
+                             f'{mount}; the filesystem changed, so start a new job for it')
+        if not recorded and mount == ROOT and allow_root:
+            raise ValueError(f'Job {name} was set up on {where}, which is not mounted now, so '
+                             f'{target} would be on the system disk; mount it and run again '
+                             '(--allow-root-dest does not move an existing job onto the system '
+                             'disk)')
+    if mount == ROOT and allow_root:
+        check_root_destination(target, require_empty=require_empty and saved is None)
+    return mount, check_local_destination(target, mount, allow_root=allow_root)
+
+
+def root_dest_report(dest, allow_root, state=None):
+    """backup plan's ALLOW_ROOT_DEST detail for an absolute DEST, or None when nothing applies."""
+    target = Path(dest).resolve()
+    saved = saved_job_binding(state)
+    recorded = bool(saved and saved.get('allow_root_dest'))
+    try:
+        mount = nearest_mount(target)
+    except RuntimeError:
+        return None
+    if mount != ROOT and not recorded:
+        return f'unused: {target} is on {mount}, not the root filesystem' if allow_root else None
+    try:
+        local_destination(target, None, allow_root, state)
+    except RootFilesystemRefused:
+        return (f'needed: {target} is on the root filesystem; backup run refuses it without '
+                '--allow-root-dest')
+    except (OSError, ValueError, RuntimeError) as exc:
+        if recorded and not allow_root:
+            return (f'needed: job {Path(state).name} writes to {target} on the system disk; '
+                    'backup run refuses it without --allow-root-dest')
+        return 'refused: ' + str(exc).removeprefix('--allow-root-dest: ')
+    return f'{target} is on the system disk (root filesystem); this job writes there by choice'
+
+
 def validate_job_arguments(source, state, excludes, dest, require_mount,
-                           destination_mount=None, one_file_system=False):
+                           destination_mount=None, one_file_system=False, allow_root=False):
     """Validate a proposed job before either the runner or wizard uses it."""
+    on_root = False
     if Path(dest).is_absolute():
         if destination_mount is None:
-            destination_mount = infer_destination_mount(dest)
-        check_local_destination(dest, destination_mount)
+            destination_mount = infer_destination_mount(dest, allow_root=allow_root)
+        check_local_destination(dest, destination_mount, allow_root=allow_root)
+        on_root = allow_root and Path(destination_mount).resolve() == ROOT
         target = Path(dest).resolve()
         if ((not isinstance(source, RemoteSource) and
              (source.is_relative_to(target) or target.is_relative_to(source))) or
@@ -1384,7 +1555,8 @@ def validate_job_arguments(source, state, excludes, dest, require_mount,
                              'for now; give an absolute --dest path')
         if require_mount or one_file_system:
             raise ValueError('--require-mount and --one-file-system apply only to local sources')
-        adb_transport.check_binding(state, source, str(Path(dest).resolve()), excludes)
+        adb_transport.check_binding(state, source, str(Path(dest).resolve()), excludes,
+                                    root_dest=on_root)
         return
     if isinstance(source, RemoteSource):
         if require_mount or one_file_system:
@@ -1648,6 +1820,11 @@ def main():
                         help='configured rclone remote, guarded mounted directory, or docker://CONTAINER/path')
     parser.add_argument('--dest-mount', type=Path,
                         help='optional mounted filesystem for a local --dest; inferred when omitted')
+    parser.add_argument('--allow-root-dest', action='store_true',
+                        help='let a local --dest be on the system disk (the root filesystem), '
+                             'which is refused by default so a missing drive cannot redirect the '
+                             'copy there; only a new or empty folder you own inside your home '
+                             'folder; needed on every run of such a job')
     parser.add_argument('--require-mount', action='store_true',
                         help='stop if --source is not a mounted filesystem')
     parser.add_argument('--one-file-system', action=argparse.BooleanOptionalAction,
@@ -1813,6 +1990,8 @@ def main():
                                         (isinstance(source, RemoteSource) and
                                          backend_type(source) == 'ftp')):
         parser.error('FTP has no hashes; choose --verify-mode content or size')
+    if args.allow_root_dest and not Path(args.dest).is_absolute():
+        parser.error('--allow-root-dest applies only to a local destination (an absolute path)')
     if Path(args.dest).is_absolute():
         args.dest = str(Path(args.dest).resolve())
     try:
@@ -1928,15 +2107,18 @@ def main():
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
             parser.error(str(exc))
     try:
-        destination_mount = (args.dest_mount.resolve() if args.dest_mount else
-                             infer_destination_mount(args.dest) if Path(args.dest).is_absolute()
-                             else None)
+        destination_device = None
+        if Path(args.dest).is_absolute():
+            destination_mount, destination_device = local_destination(
+                args.dest, args.dest_mount, args.allow_root_dest, state)
+        else:
+            destination_mount = args.dest_mount.resolve() if args.dest_mount else None
         validate_job_arguments(source, state, excludes, args.dest, args.require_mount,
-                               destination_mount, args.one_file_system)
+                               destination_mount, args.one_file_system,
+                               allow_root=args.allow_root_dest)
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         parser.error(str(exc))
-    destination_device = (check_local_destination(args.dest, destination_mount)
-                          if destination_mount else None)
+    on_root = destination_mount == ROOT
     docker_dest_identity = docker_binding(args.dest) if is_docker(args.dest) else None
     docker_dest_pid = docker_identity(args.dest)['pid'] if is_docker(args.dest) else None
     verification_mode = endpoint_defaults.verification_mode(
@@ -1946,7 +2128,8 @@ def main():
         delete_source=args.delete_source_after_verify)
     def destination_guard():
         if destination_mount:
-            check_local_destination(args.dest, destination_mount, destination_device)
+            check_local_destination(args.dest, destination_mount, destination_device,
+                                    allow_root=on_root)
         if docker_dest_identity is not None:
             docker_host_path(args.dest, expected=docker_dest_identity,
                              expected_pid=docker_dest_pid, allow_missing=True)
@@ -1975,6 +2158,9 @@ def main():
                      destination_mount, args.one_file_system)
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             parser.error(str(exc))
+        if on_root:
+            log(state, f'⚠ {args.dest} is on the system disk (--allow-root-dest): '
+                       'this copy is lost if that disk fails.')
         try:
             options = job_options(state, parsed_options, args.dest, remove=removed_keys)
         except (OSError, ValueError) as exc:
@@ -2107,7 +2293,7 @@ def main():
                require_mount=args.require_mount,
                source_mount=str(source_mount) if source_mount else None,
                source_mount_device=source_device,
-               one_file_system=args.one_file_system,
+               one_file_system=args.one_file_system, allow_root_dest=on_root,
                transfers=transfers, checkers=checkers,
                bwlimit=options.get('bwlimit'), selection_filters=filters,
                max_prune_files=options.get('max_prune_files'),

@@ -16,6 +16,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --exclude-file " FILE" ]
 .RI [ --dest-mount " DIR" ]
+.RI [ --allow-root-dest ]
 .RI [ --require-mount ]
 .RI [ --verify | --no-verify ]
 .RI [ --verify-mode " auto|size|hash|content" ]
@@ -49,6 +50,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --exclude-file " FILE" ]
 .RI [ --dest-mount " DIR" ]
+.RI [ --allow-root-dest ]
 .RI [ --require-mount ]
 .RI [ --verify | --no-verify ]
 .RI [ --verify-mode " auto|size|hash|content" ]
@@ -72,6 +74,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --upload-concurrency " N" ]
 .RI [ --storage-class " CLASS" ]
 .RI [ --allow-managed " SERIAL|off" ]
+.RI [ --allow-root-dest ]
 .RI [ --accept-memory ]
 .RI [ --limit " N" ]
 .br
@@ -106,6 +109,7 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ DEST ]
 .RI [ --job " NAME" | --state-dir " DIR" ]
 .RI [ --dest-mount " PATH" ]
+.RI [ --allow-root-dest ]
 .RI [ --name " TEXT" ]
 .RI [ --yes ]
 .RI [ --once ]
@@ -690,7 +694,11 @@ Quick Share cannot resume: when the phone drops a transfer, the complete files
 are filed and the rest are listed to send again. Leftovers of an interrupted run
 are filed or removed when the job next starts. DEST must be a directory on a
 mounted, writable filesystem other than the root filesystem, as for phone
-backup jobs. The job (--job, or one chosen from DEST) keeps job.json,
+backup jobs, or, with --allow-root-dest, a folder you own inside your home
+folder on the system disk (see RUN OPTIONS; it may already hold files, since a
+receive job never deletes). Such a job records it and needs the flag on every
+run; its rerun hints include it.
+The job (--job, or one chosen from DEST) keeps job.json,
 status.json, events.jsonl, offers.json and received.json in its state directory;
 backup status shows it. --once stops after the first accepted transfer ends;
 --timeout SECONDS exits 1 if no offer arrives. Exit status: 0 normal stop, 1 no
@@ -776,8 +784,9 @@ Dedicated directory on a configured rclone remote, or an absolute directory
 below a writable mounted filesystem, or a dedicated path inside a running
 Docker container. S3/R2 require a bucket plus a dedicated
 prefix; SMB requires a share plus a dedicated directory. A bucket or share
-root and the system root filesystem are rejected because exclusion changes
-can delete matching destination files. For SFTP, REMOTE:/path is absolute
+root and the system root filesystem (unless --allow-root-dest) are rejected
+because exclusion changes can delete matching destination files.
+For SFTP, REMOTE:/path is absolute
 on the server while REMOTE:path is relative to the account home.
 .PP
 For a local source and Linux peer, ssh://[user@]host[:port]/absolute/path uses
@@ -802,6 +811,26 @@ its host path as a local endpoint.
 Optional explicit mount point for a local destination. By default, the runner
 finds the mount containing the destination's parent. It stops if that mount
 disappears, becomes read-only, or changes filesystem during the job.
+.TP
+.B --allow-root-dest
+Let a local destination be on the system disk (the root filesystem), which is
+refused by default so that a missing drive cannot redirect the copy to it; for
+a one-partition laptop. Only a dedicated folder strictly inside the home folder
+is accepted, judged after following symlinks: not /, not inside /bin, /boot,
+/dev, /etc, /lib*, /opt, /proc, /run, /sbin, /snap, /srv, /sys, /usr or /var,
+not the home folder itself, not at or below a mount point in /etc/fstab that is
+not mounted now, owned by you and writable, and for a new job new or empty.
+job.json records allow_root_dest, and every later run needs the flag again; a
+run without it is refused. The flag never moves a job that was set up on
+another filesystem onto the system disk, and a mount that appears at or above
+the folder later stops the job. On a destination on a mounted drive the flag is
+unused; a destination that is not an absolute path refuses it. The device of /
+is checked during the run like any mount's.
+.B backup plan
+prints an ALLOW_ROOT_DEST line: the destination by choice, unused, refused (with
+the rule) or needed (without the flag);
+.B backup status
+ends the destination line with \(lqsystem disk (--allow-root-dest)\(rq.
 .TP
 .BI --state-dir " DIR"
 Explicit private persistent catalog, cursor, cache, logs, and lock for this job.

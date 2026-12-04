@@ -360,7 +360,7 @@ The override changes only whether Erawan may open the phone. It still only lists
 
 **The phone is never changed.** Erawan only lists, hashes and reads files on the phone. Phone jobs refuse `--delete-source-after-verify`, and no phone job writes to or deletes from the phone.
 
-**Limits for now.** The destination must be a dedicated local directory on a mounted filesystem, as for local sources. Phone jobs refuse `--quarantine-days`, `--window`, `--daily-cap`, `--bwlimit`, `--max-prune-files`, `--max-prune-bytes`, `--transfers`, `--checkers`, `--verify-mode size` and `--no-verify`. They run no restore preflight: the phone's shared storage has no ownership, modes or extended attributes to keep, and content and modification time are checked directly. The browser lists phone folders but does not preview or size‑scan them. MTP, adb over Wi‑Fi, include lists written by other tools, and phones as destinations are later phases.
+**Limits for now.** The destination must be a dedicated local directory on a mounted filesystem, as for local sources (or, with `--allow-root-dest`, a dedicated folder inside your home folder on the system disk; see [Copy to a mounted local filesystem](#copy-to-a-mounted-local-filesystem)). Phone jobs refuse `--quarantine-days`, `--window`, `--daily-cap`, `--bwlimit`, `--max-prune-files`, `--max-prune-bytes`, `--transfers`, `--checkers`, `--verify-mode size` and `--no-verify`. They run no restore preflight: the phone's shared storage has no ownership, modes or extended attributes to keep, and content and modification time are checked directly. The browser lists phone folders but does not preview or size‑scan them. MTP, adb over Wi‑Fi, include lists written by other tools, and phones as destinations are later phases.
 
 **Which adb server.** Erawan uses your own adb server and always addresses one phone with `-s SERIAL`, after checking that it is a USB connection. It never runs `adb connect`. If Erawan has to start the server, it starts it with Wi‑Fi discovery off (`ADB_MDNS=0`, `ADB_MDNS_AUTO_CONNECT=0`), so it cannot take over a phone that another adb server holds over Wi‑Fi, such as a device coordinator's.
 
@@ -475,6 +475,14 @@ erawan phone receive /run/media/you/card/phone-photos
   Quick Share visibility on the phone must include this computer (Everyone for 10 minutes is the simplest).
   Waiting… Ctrl-C stops.
 ```
+
+**No second disk?** On a one‑partition laptop the home folder is on the system disk, which is refused so a missing drive can't redirect the files. Add `--allow-root-dest` to receive into a folder you own inside your home folder; it may already hold files, since a receive job never deletes or replaces anything:
+
+```bash
+erawan phone receive ~/Pictures/Phone --allow-root-dest
+```
+
+The receiver then says `on the system disk (--allow-root-dest)` under the job line. The job records the choice and needs the flag on every run, including the rerun it suggests after an interrupted transfer, which carries the flag for you. The folder rules are those of [Copy to a mounted local filesystem](#copy-to-a-mounted-local-filesystem).
 
 **On the phone:**
 1. Connect to the same Wi‑Fi as the computer.
@@ -598,6 +606,14 @@ Use an absolute destination below a mounted card or drive. The runner discovers 
 ```sh
 erawan backup run /data/photos /run/media/user/CARD/photos
 ```
+
+**On a one‑partition laptop**, everything, the home folder included, is on the root filesystem, so every local destination is refused. Add `--allow-root-dest` to back up to the system disk on purpose:
+
+```sh
+erawan backup run ~/Documents ~/Backups/documents --allow-root-dest
+```
+
+Remember that such a copy is lost with the disk; it guards against deleting or overwriting a file, not against the laptop failing. The flag accepts only a **dedicated folder inside your home folder** that you own and can write: never `/` itself, a system folder such as `/etc`, `/usr` or `/var`, the home folder itself, or a folder outside it such as `/media/you/DRIVE` (where a missing drive's empty mount point would be). A folder where `/etc/fstab` mounts a drive that isn't mounted now is refused too, and a new job needs a new or empty folder, because a backup job deletes destination files that you exclude later. Symlinks are judged by where they lead. The job records the choice (`allow_root_dest` in `job.json`) and needs the flag on **every** run, so a command without it never writes to the system disk. The flag never moves a job that was set up on a drive: with that drive missing, the run is refused with or without it. If a drive is later mounted at or above the folder, the run is refused too, since that is a different filesystem; start a new job for it. `backup plan` prints an `ALLOW_ROOT_DEST` line, and `backup status` ends the destination line with `system disk (--allow-root-dest)`. On a destination that is on a mounted drive, the flag is unused; it is refused for a destination that isn't local.
 
 The destination directory is dedicated to this job because new exclusions can delete matching destination files. Without `--exclude-file`, a new job creates an empty `exclude.txt` in its state directory; an existing job uses the exclusion file already bound to it. Add `--dest-mount /run/media/user/CARD` only if you want to state the expected mount explicitly. The wizard can prepare a mounted local destination.
 
@@ -1159,6 +1175,9 @@ If more than one job is running, add `--job photos` to the read-only commands. `
 | R2 bucket access check fails | Confirm the R2 subscription, bucket name, token scope, account ID, and jurisdiction endpoint. Use the Access Key ID and Secret Access Key, not the `cfat_...` token value. |
 | S3 bucket access check fails | Confirm the AWS profile, bucket name, region, and permissions for that bucket. Check `aws sts get-caller-identity --profile "$AWS_PROFILE"` and `rclone lsf "aws-s3:$AWS_BUCKET"`. |
 | Source is not mounted | Remove `--require-mount` for a normal directory, or mount the intended filesystem before starting. |
+| `Local --dest must be below a mounted filesystem, not the root filesystem` | The destination is on the system disk. Mount the drive the job is meant for, or, on a one‑partition laptop, add `--allow-root-dest` with a dedicated folder inside your home folder ([details](#copy-to-a-mounted-local-filesystem)). |
+| `Job … writes to … on the system disk (root filesystem); add --allow-root-dest` | The job was set up with `--allow-root-dest`, which every run needs. Add it to the command. |
+| `Job … which is not mounted now; mount it and run again` | The job's drive is missing. Mount it; `--allow-root-dest` never moves a drive job onto the system disk. |
 | State directory belongs to another job | Give the new source/destination pair its own state directory. Do not delete an active job's state. |
 | Progress total is recalculating | The exclusion file changed and the scope cache is rebuilding. The upload can continue. |
 | An excluded object remains at the destination | Let the current batch finish or restart, then inspect `rclone.log` and the deletion history; a failed prune phase retries. |

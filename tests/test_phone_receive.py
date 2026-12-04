@@ -442,5 +442,100 @@ class JobTests(ReceiveCase):
             self.assertIn(text, ' '.join(result.stdout.split()))
 
 
+class RootDestTests(ReceiveCase):
+    """--allow-root-dest: receiving into the home folder on a one-partition laptop."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root.resolve() / 'home'
+        (self.home / 'Pictures' / 'Phone').mkdir(parents=True)
+        self.dest = self.home / 'Pictures' / 'Phone'
+        (self.dest / 'old.jpg').write_bytes(b'already here')
+        self.home_patch = patch.dict(os.environ, {'HOME': str(self.home)})
+        self.home_patch.start()
+
+    def tearDown(self):
+        self.home_patch.stop()
+        super().tearDown()
+
+    def receive_root(self, scenario, *extra, dest=True):
+        self.scenario.write_text(json.dumps(scenario))
+        arguments = ([str(self.dest)] if dest else []) + \
+            ['--state-dir', str(self.state), '--name', 'Erawan on test', *extra]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(Path, 'is_mount', lambda path: path == Path('/')), \
+             patch.object(backup, 'FSTAB', self.root / 'no-fstab'), \
+             redirect_stdout(output), redirect_stderr(errors):
+            code = phone_receive.main(arguments)
+        self.output, self.errors = output.getvalue(), errors.getvalue()
+        return code
+
+    def test_refused_without_the_flag_and_nothing_created(self):
+        code = self.receive_root({'transfers': [{'files': [{'name': 'a.txt', 'content': 'a'}]}]},
+                                 '--yes', '--once')
+        self.assertEqual(code, 2)
+        self.assertIn('not the root filesystem; to write to the system disk on purpose, add '
+                      '--allow-root-dest', self.errors)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.dest_names(), ['old.jpg'])
+
+    def test_receives_into_the_home_folder_with_the_flag_and_needs_it_again(self):
+        code = self.receive_root({'transfers': [{'files': [
+            {'name': 'IMG_1.jpg', 'content': 'photo'}]}]}, '--yes', '--once',
+            '--allow-root-dest')
+        self.assertEqual(code, 0, self.output + self.errors)
+        self.assertEqual(self.dest_names(), ['IMG_1.jpg', 'old.jpg'])
+        self.assertIn('on the system disk (--allow-root-dest)', self.output)
+        binding = json.loads((self.state / 'job.json').read_text())
+        self.assertIs(binding['allow_root_dest'], True)
+        status = json.loads((self.state / 'status.json').read_text())
+        self.assertIs(status['allow_root_dest'], True)
+        shown = progress.receive_display(self.state, status)
+        self.assertIn(f'Into      {self.dest} · system disk (--allow-root-dest)', shown)
+        self.assert_clean_staging()
+        # The same job without the flag, by DEST or by job: refused, nothing filed.
+        for dest in (True, False):
+            with self.subTest(dest=dest):
+                code = self.receive_root({'transfers': [{'files': [
+                    {'name': 'IMG_2.jpg', 'content': 'second'}]}]}, '--yes', '--once',
+                    dest=dest)
+                self.assertEqual(code, 2)
+                self.assertIn(f'Job state writes to {self.dest} on the system disk (root '
+                              'filesystem); add --allow-root-dest to run it', self.errors)
+        self.assertEqual(self.dest_names(), ['IMG_1.jpg', 'old.jpg'])
+
+    def test_rerun_hint_carries_the_flag(self):
+        code = self.receive_root({'transfers': [{'files': [
+            {'name': 'a.txt', 'content': 'first'}, {'name': 'b.bin', 'size': 5000}],
+            'end': {'crash_after': 1}}]}, '--yes', '--allow-root-dest')
+        self.assertEqual(code, 4, self.output + self.errors)
+        self.assertIn(f'erawan phone receive --state-dir {self.state} --allow-root-dest',
+                      self.errors)
+        code = self.receive_root({'transfers': [{'files': [{'name': 'b.bin', 'size': 5000}]}]},
+                                 '--yes', '--once', '--allow-root-dest', dest=False)
+        self.assertEqual(code, 0, self.output + self.errors)
+        self.assertEqual(self.dest_names(), ['a.txt', 'b.bin', 'old.jpg'])
+
+    def test_unsafe_destinations_stay_refused_with_the_flag(self):
+        for dest, message in ((self.home, 'is your home folder'),
+                              (self.root.resolve() / 'elsewhere', 'inside your home folder'),
+                              (Path('/var/tmp/erawan-receive'), 'inside /var, a system folder')):
+            with self.subTest(dest=dest):
+                self.dest = dest
+                code = self.receive_root({}, '--yes', '--once', '--allow-root-dest')
+                self.assertEqual(code, 2)
+                self.assertIn(message, self.errors)
+                self.assertFalse(self.state.exists())
+
+    def test_a_card_job_with_the_flag_while_the_card_is_missing_is_refused(self):
+        self.dest = self.card / 'phone'
+        code = self.receive({'transfers': [{'files': [{'name': 'a.txt', 'content': 'a'}]}]},
+                            '--yes', '--once')
+        self.assertEqual(code, 0, self.output + self.errors)
+        code = self.receive_root({}, '--yes', '--once', '--allow-root-dest', dest=False)
+        self.assertEqual(code, 2)
+        self.assertIn('does not move an existing job onto the system disk', self.errors)
+
+
 if __name__ == '__main__':
     unittest.main()

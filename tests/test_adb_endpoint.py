@@ -834,6 +834,72 @@ class PhoneJobTests(unittest.TestCase):
                           'Big Brother [AU] S17E01.mkv': 'file'})
 
 
+class PhoneRootDestTests(unittest.TestCase):
+    """--allow-root-dest for a phone source: the same rules as any local destination."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name).resolve()
+        self.phone_root = self.root / 'phone' / 'DCIM'
+        self.phone_root.mkdir(parents=True)
+        (self.phone_root / 'IMG_1.jpg').write_bytes(b'photo' * 100)
+        self.home = self.root / 'home'
+        self.home.mkdir()
+        self.dest = self.home / 'Phone backup'
+        self.state = self.root / 'state'
+        self.fake = FakePhone(self.root)
+        self.fake.__enter__()
+        self.environment = patch.dict(os.environ, {'HOME': str(self.home)})
+        self.environment.start()
+
+    def tearDown(self):
+        self.environment.stop()
+        self.fake.__exit__()
+        self.directory.cleanup()
+
+    def run_backup(self, *extra):
+        arguments = ['backup.py', f'adb://usb{self.phone_root}', str(self.dest),
+                     '--state-dir', str(self.state), *extra]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(Path, 'is_mount', lambda path: path == Path('/')), \
+             patch.object(backup, 'FSTAB', self.root / 'no-fstab'), \
+             patch.object(sys, 'argv', arguments), redirect_stdout(output), \
+             redirect_stderr(errors):
+            try:
+                code = backup.main()
+            except SystemExit as exc:
+                code = exc.code
+        return code, output.getvalue() + errors.getvalue()
+
+    def test_refused_without_the_flag_accepted_with_it_and_recorded(self):
+        code, text = self.run_backup()
+        self.assertEqual(code, 2)
+        self.assertIn('not the root filesystem; to write to the system disk on purpose, add '
+                      '--allow-root-dest', text)
+        self.assertFalse(self.dest.exists())
+        code, text = self.run_backup('--allow-root-dest')
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sha(self.dest / 'IMG_1.jpg'), sha(self.phone_root / 'IMG_1.jpg'))
+        self.assertIn('is on the system disk (--allow-root-dest)', text)
+        binding = json.loads((self.state / 'job.json').read_text())
+        self.assertIs(binding['allow_root_dest'], True)
+        status = json.loads((self.state / 'status.json').read_text())
+        self.assertIs(status['allow_root_dest'], True)
+        code, text = self.run_backup()
+        self.assertEqual(code, 2)
+        self.assertIn('on the system disk (root filesystem); add --allow-root-dest to run it',
+                      text)
+        code, text = self.run_backup('--allow-root-dest')
+        self.assertEqual(code, 0, text)
+
+    def test_a_phone_job_outside_home_is_refused_even_with_the_flag(self):
+        self.dest = self.root / 'phone-backup'
+        code, text = self.run_backup('--allow-root-dest')
+        self.assertEqual(code, 2)
+        self.assertIn('must be a folder inside your home folder', text)
+        self.assertFalse(self.dest.exists())
+
+
 class BrowserAndCliTests(unittest.TestCase):
     def test_browser_lists_a_phone_folder_read_only(self):
         import browser

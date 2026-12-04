@@ -478,6 +478,9 @@ def main():
                         help='adb:// sources only: preview letting this job use the phone with '
                              'exactly this serial although the device coordinator manages it; '
                              'repeat for more phones; off drops the job\'s saved list')
+    parser.add_argument('--allow-root-dest', action='store_true',
+                        help='preview a local DEST on the system disk (the root filesystem), '
+                             'as backup run --allow-root-dest allows it; prints ALLOW_ROOT_DEST')
     parser.add_argument('--accept-memory', action='store_true',
                         help='preview a run that accepts multipart memory above a quarter '
                              'of MemAvailable')
@@ -557,6 +560,12 @@ def main():
             parser.error('--drive-docs applies only to a Google Drive source')
         if args.allow_managed and not isinstance(source, AdbSource):
             parser.error('--allow-managed applies only to an Android phone (adb://) source')
+        if args.allow_root_dest and not Path(destination).is_absolute():
+            parser.error('--allow-root-dest applies only to a local destination (an absolute path)')
+        # The job's own state, read only for what its job.json records about the
+        # system disk; a SOURCE DEST preview never reads other jobs.
+        root_state = state if state is not None else BACKUP.resolve_state_dir(
+            args.state_dir, None if args.state_dir is not None else job)
         if args.no_verify:
             verify = False
         elif args.verify_mode:
@@ -676,6 +685,10 @@ def main():
     print(f'SOURCE\t{result["source"]}' + (f' ({drive_access_text(source)})' if drive else ''),
           file=sys.stderr)
     print(f'DEST\t{result["destination"]}', file=sys.stderr)
+    if Path(destination).is_absolute():
+        detail = BACKUP.root_dest_report(destination, args.allow_root_dest, root_state)
+        if detail:
+            print(f'ALLOW_ROOT_DEST\t{detail}', file=sys.stderr)
     if isinstance(source, AdbSource):
         phone_lines(source, args.source, result)
         allow_managed_lines(source, allowed)

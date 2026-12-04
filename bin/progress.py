@@ -346,6 +346,9 @@ def skipped_at_source_text(omitted):
     return 'Skipped at source: ' + ' · '.join(parts) if parts else ''
 
 
+ROOT_DEST_SUFFIX = ' · system disk (--allow-root-dest)'
+
+
 def route_lines(status):
     source = status.get('source') or 'unknown source'
     destination = status.get('destination') or 'unknown destination'
@@ -361,6 +364,7 @@ def route_lines(status):
         source += f" · {status.get('phone_model') or 'Android phone'} over KDE Connect"
     if status.get('drive_docs'):
         source += ' · Google Drive'
+    destination += ROOT_DEST_SUFFIX if status.get('allow_root_dest') else ''
     phase = status.get('phase')
     if phase == 'starting':
         source_work, action = 'Cataloging source paths', 'PREPARE'
@@ -685,7 +689,8 @@ def receive_display(state, status):
         return f"{count:,} file{'s' if count != 1 else ''}"
     lines = [f"📲 Quick Share receive job · {RECEIVE_PHASES.get(phase, phase)}"
              f"{'' if running or phase in ('complete', 'stopped') else ' (not running)'}",
-             f"  Into      {status.get('destination', 'unknown destination')}",
+             f"  Into      {status.get('destination', 'unknown destination')}"
+             f"{ROOT_DEST_SUFFIX if status.get('allow_root_dest') else ''}",
              f"  Filed     {files(len(received))} ({size_text(total)}) · last run "
              f"{files(status.get('run_received_files', 0))} "
              f"({size_text(status.get('run_received_bytes', 0))})",

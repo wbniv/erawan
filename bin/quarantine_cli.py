@@ -123,7 +123,8 @@ def destination_guard_for(state, binding):
 
     def guard():
         if mount is not None:
-            backup.check_local_destination(binding['destination'], mount)
+            backup.check_local_destination(binding['destination'], mount,
+                                           allow_root=bool(binding.get('allow_root_dest')))
         backup.check_job_binding(state, source, binding['destination'],
                                  Path(binding['exclusion_file']),
                                  binding.get('require_mount', False), mount,

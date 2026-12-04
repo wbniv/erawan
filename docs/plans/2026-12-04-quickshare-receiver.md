@@ -207,7 +207,7 @@ Deadlines appear only as failure guards. Every test waits for the fake's exit or
 
 ## 4. Open points
 
-- **Destination on the root filesystem.** Phone jobs, this one included, refuse a DEST on the root filesystem. For typical laptop users, receiving into `~/Pictures/Phone` would be the natural choice. Lifting the rule for all phone jobs, or for receiving only, is Will's call.
+- ~~**Destination on the root filesystem.** Phone jobs, this one included, refuse a DEST on the root filesystem. For typical laptop users, receiving into `~/Pictures/Phone` would be the natural choice. Lifting the rule for all phone jobs, or for receiving only, is Will's call.~~ **Resolved:** Will chose C on 2026‑12‑04, an explicit opt‑in flag for every local job. `erawan phone receive ~/Pictures/Phone --allow-root-dest` receives into a folder inside the home folder; see [`--allow-root-dest`](2026-12-04-allow-root-dest.md).
 - **A fixed port.** quickshare-cli-py picks a random port, which is awkward with a host firewall. A `--port` option upstream would let Erawan document one firewall rule. If wanted, that's a small upstream pull request.
 - **Second adapter.** `qs` (GPL, needs Bluetooth, can receive without a shared Wi‑Fi network) or NearShare (MIT, once it can receive headless).
 

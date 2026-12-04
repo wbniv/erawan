@@ -753,6 +753,8 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
 
 Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md). The adapter is `bin/quickshare_helper.py`, the job `bin/phone_receive.py`. Tests use `tests/fixtures/fake_quickshare.py`, which prints the helper's lines as read from quickshare-cli-py `891c73b` and writes files the way it does.
 
+**Destination on the system disk: resolved.** The receiver plan's open point (receive needs a DEST on a mounted filesystem other than `/`, so a one‑partition laptop can't receive into the home folder; Will's call) is resolved: Will chose C on 2026‑12‑04, an explicit opt‑in flag, `--allow-root-dest`, for `backup run` and `phone receive`. See the new plan, [`--allow-root-dest`](2026-12-04-allow-root-dest.md). The steps below were written and run before it, with `/dev/shm` standing in for a mounted disk, and are kept as written.
+
 19. The receive tests pass with the fake helper only, and the phone tests stay green.
 
     ```text

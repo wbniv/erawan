@@ -22,6 +22,12 @@ receiving off. The helper advertises over mDNS and listens on a random TCP
 port, so the phone must be on the same network and this host's firewall must
 let the connection in.
 
+DEST must be on a mounted disk other than the system disk (the root
+filesystem), as for every local job, so a missing drive cannot redirect the
+files. On a one-partition laptop, --allow-root-dest lets DEST be a folder you
+own inside your home folder; the job records it and needs the flag on every
+run.
+
 The job lives in ~/.local/state/erawan/JOB like a backup job; `erawan backup
 status --job JOB` shows it. Exit status: 0 stopped normally, 1 no offer
 before --timeout or a file not filed, 2 usage error or no helper, 4 a
@@ -516,11 +522,17 @@ def parse_args(argv):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('dest', nargs='?', metavar='DEST',
                         help='absolute directory to file received files into, on a mounted '
-                             'disk (optional with --job of an existing receive job)')
+                             'disk, or with --allow-root-dest inside your home folder (optional '
+                             'with --job of an existing receive job)')
     parser.add_argument('--job', help='named job (default: the job for DEST, or a new one)')
     parser.add_argument('--state-dir', type=Path, help='explicit job state directory')
     parser.add_argument('--dest-mount', type=Path,
                         help='the mounted filesystem DEST must stay on (default: inferred)')
+    parser.add_argument('--allow-root-dest', action='store_true',
+                        help='let DEST be on the system disk (the root filesystem), refused by '
+                             'default so a missing drive cannot redirect files there; only a '
+                             'folder you own inside your home folder; needed on every run of '
+                             'such a job')
     parser.add_argument('--name', help='name shown on the phone (default: "Erawan on HOST")')
     parser.add_argument('--yes', action='store_true',
                         help='accept offers within the caps without asking (for a trusted '
@@ -567,9 +579,10 @@ def main(argv=None):
         state, dest = resolve_job(args)
         if args.expect_sha256:
             read_expected(args.expect_sha256)
-        mount = args.dest_mount.resolve() if args.dest_mount else \
-            backup.infer_destination_mount(dest)
-        backup.check_local_destination(dest, mount)
+        # A receive job never deletes, so DEST may already hold files.
+        mount, _ = backup.local_destination(dest, args.dest_mount, args.allow_root_dest, state,
+                                            require_empty=False)
+        args.root_dest = mount == backup.ROOT
         if state.is_relative_to(dest):
             raise ValueError('The job state must be outside DEST')
         if not dest.parent.is_dir():
@@ -592,6 +605,9 @@ def main(argv=None):
 def run(args, state, dest, helper):
     binding = {'source': SOURCE, 'destination': str(dest), 'transport': TRANSPORT,
                'kind': 'receive'}
+    root_dest = getattr(args, 'root_dest', False)
+    if root_dest:
+        binding['allow_root_dest'] = True
     if not (state / 'job.json').exists():
         backup.atomic_json(state / 'job.json', binding)
     receiver = Receiver(args, state, dest, helper)
@@ -606,7 +622,7 @@ def run(args, state, dest, helper):
                   phase='starting', pid=os.getpid(), device_name=args.name,
                   helper=helper.name, helper_path=helper.executable,
                   verification_mode='receipt+expected' if receiver.expected else 'receipt',
-                  verification_required=False, completed=None)
+                  verification_required=False, completed=None, allow_root_dest=root_dest)
     if os.listdir(receiver.inbox) or receiver.offers:
         receiver.say('Filing what an earlier run received…')
         missing = receiver.reconcile('Earlier run')
@@ -639,6 +655,8 @@ def run(args, state, dest, helper):
                         continue
                     receiver.say(f'📲 Receiving with Quick Share as "{args.name}"')
                     receiver.say(f'   job {state.name} · into {dest}')
+                    if root_dest:
+                        receiver.say('   on the system disk (--allow-root-dest)')
                     receiver.say(f'   helper {helper.name} · listening on '
                                  f'{event.address}:{event.port}')
                     receiver.say()
@@ -737,9 +755,10 @@ def run(args, state, dest, helper):
                          if receiver.incomplete else 'the session did not end cleanly.'))
         receiver.warn('  Quick Share can\'t resume: run the same command again, then send the '
                       'missing files from the phone:')
-        receiver.warn(f'    erawan phone receive --job {state.name}'
-                      if state.parent == backup.named_state_root() else
-                      f'    erawan phone receive --state-dir {state}')
+        receiver.warn((f'    erawan phone receive --job {state.name}'
+                       if state.parent == backup.named_state_root() else
+                       f'    erawan phone receive --state-dir {state}') +
+                      (' --allow-root-dest' if root_dest else ''))
     else:
         receiver.warn(f'✗ Received {summary}; {receiver.problems:,} not filed.'
                       if receiver.problems else f'✗ Received {summary}.')
