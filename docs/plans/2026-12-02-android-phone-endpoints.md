@@ -552,6 +552,8 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
 
     **PASS (Wi‑Fi half).** All three copies equal the bytes read through the mount, and the phone's listing is unchanged. **Not yet shown:** that those bytes equal what is stored on the phone; that needs `sha256sum` over adb with the Pixel on USB (adb is not on this machine's PATH, and the coordinator lists the Pixel, so the cross‑check needs `--allow-managed` or `ERAWAN_COORDINATOR_CLI=`).
 
+**Condition found afterwards (2026‑12‑04): the Pixel had a VPN on during steps 14 to 17.** The computer had none (`ip -br addr` shows only `wlp0s20f3` 192.168.4.25 and a down `docker0`; `ip route get 192.168.4.35` goes straight out `wlp0s20f3`). The phone's own VPN routing was not inspected, and how KDE Connect reached the phone through it is unexplained. The results above are real, but they do not show the plain home‑Wi‑Fi case this feature is for, so steps 14 to 17 are **to be rerun with the VPN off on the phone**. Step 17's first attempt (Wi‑Fi off mid‑run) also ran under it; it found the unhandled timeout fixed in `0bd89c8`.
+
 17. **PENDING (Pixel on Wi‑Fi).** A dropped connection remounts or stops cleanly: start a run of a folder of a few hundred MB, switch Wi‑Fi off on the phone during a batch, switch it back on. The run either remounts and finishes (`mountAndWait` again) or stops with exit 4 and "Open KDE Connect on the phone"; rerunning the same command finishes, and every copy's SHA‑256 matches step 16's method.
 
     ```text
