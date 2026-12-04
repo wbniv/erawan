@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!-- Plan mockup: --allow-root-dest in backup plan, the wizard, backup status, and a missing drive. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — --allow-root-dest: plan, wizard, status, missing drive</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #11151c; color: #d8dee9;
+    font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  header { display: flex; align-items: center; padding: 14px 24px; border-bottom: 1px solid #2a3140; background: #171c25; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  header .tag { margin-left: auto; font: 600 11px ui-monospace, monospace; color: #8a93a6; border: 1px solid #2a3140; border-radius: 10px; padding: 2px 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 16px; padding: 16px; height: calc(900px - 53px); }
+  .term { background: #0b0e13; border: 1px solid #2a3140; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #1b212c; border-bottom: 1px solid #2a3140; font: 12px ui-monospace, monospace; color: #8a93a6; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #3b4252; }
+  .bar b { margin-left: 8px; color: #d8dee9; font-weight: 600; }
+  .bar .state { margin-left: auto; padding: 1px 8px; border-radius: 9px; font-weight: 700; font-size: 11px; }
+  pre { margin: 0; padding: 12px 14px; font: 11.5px/1.45 ui-monospace, "JetBrains Mono", Menlo, monospace; white-space: pre-wrap; overflow: hidden; flex: 1; }
+  .p { color: #e5b567; } .ok { color: #8fd18b; } .warn { color: #e5b567; } .err { color: #ef7d7d; } .dim { color: #6c768a; } .hl { color: #88c0ff; } .b { font-weight: 700; color: #eceff4; }
+  .s-ok { background: #1f3a24; color: #8fd18b; } .s-warn { background: #3a3220; color: #e5b567; } .s-err { background: #3e2024; color: #ef7d7d; } .s-dim { background: #262c38; color: #8a93a6; }
+  .menu { color: #88c0ff; }
+</style>
+</head>
+<body>
+<header><h1>--allow-root-dest in backup plan, the wizard and backup status; a drive job whose drive is missing</h1><span class="tag">MOCKUP: NOT SHIPPED</span></header>
+<div class="grid">
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup plan: the ALLOW_ROOT_DEST line</b><span class="state s-dim">FOUR STATES</span></div>
+<pre><span class="p">$</span> erawan backup plan ~/Documents ~/Backups/documents --allow-root-dest
+SOURCE           /home/will/Documents
+DEST             /home/will/Backups/documents
+<span class="hl">ALLOW_ROOT_DEST</span>  /home/will/Backups/documents is on the system disk (root
+                 filesystem); this job writes there by choice
+<span class="dim">…selection, sizes and verification lines as today…</span>
+
+<span class="dim"># without the flag (or the job records it):</span>
+<span class="hl">ALLOW_ROOT_DEST</span>  needed: /home/will/Backups/documents is on the root
+                 filesystem; backup run refuses it without --allow-root-dest
+
+<span class="dim"># the flag, but DEST is on a mounted drive:</span>
+<span class="hl">ALLOW_ROOT_DEST</span>  unused: /media/will/USB/docs is on /media/will/USB, not
+                 the root filesystem
+
+<span class="dim"># the flag, but the folder breaks a rule:</span>
+<span class="hl">ALLOW_ROOT_DEST</span>  refused: /var/backups/docs is inside /var, a system folder
+
+<span class="p">$</span> erawan backup plan ~/Documents r2:bucket/docs --allow-root-dest
+<span class="err">error: --allow-root-dest applies only to a local destination (an absolute path)</span></pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>Wizard: offered, default no</b><span class="state s-warn">ASKS</span></div>
+<pre><span class="b">2/7 · Local destination</span>
+  <span class="menu">▸ Enter or edit a path</span>
+    Browse local directories…
+  Dedicated destination directory: <span class="b">~/Backups/documents</span>
+
+  <span class="warn">⚠ /home/will/Backups/documents is on the system disk (the root
+    filesystem).</span> Erawan refuses that by default, so a missing USB
+    drive can't send the copy to the laptop's own disk. A copy here is
+    lost if this disk fails.
+  Back up to the system disk anyway (adds --allow-root-dest)? [y/N] <span class="b">y</span>
+  <span class="ok">✓ On the system disk by choice: /home/will/Backups/documents</span>
+
+  Dest           /home/will/Backups/documents
+  Root dest      <span class="warn">yes (--allow-root-dest)</span>
+
+  Run command:
+  erawan backup run /home/will/Documents /home/will/Backups/documents \
+    --job documents --allow-root-dest
+
+<span class="dim"># A folder that breaks a rule is not offered:</span>
+  <span class="err">✗ --allow-root-dest: /var/backups is inside /var, a system folder</span></pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>backup status: DEST names the system disk</b><span class="state s-ok">LOADED</span></div>
+<pre><span class="p">$</span> erawan backup status --job documents
+╭─ 📁 SOURCE  /home/will/Documents
+│  ╰─ Source files retained
+│       ╰──────────────→  COMPLETE
+╰─ 💾 DEST    /home/will/Backups/documents · <span class="warn">system disk (--allow-root-dest)</span>
+
+<span class="p">$</span> erawan backup status --job receive-to-phone-8c41e07a2b
+📲 Quick Share receive job · finished
+  Into      /home/will/Pictures/Phone · <span class="warn">system disk (--allow-root-dest)</span>
+  Filed     14 files (61.2 MB) · last run 3 files (12.4 MB)
+  Offers    0 declined · 0 files not filed
+  Checked   SHA-256 on receipt (the phone cannot be asked for a hash)
+  Helper    quickshare-cli-py</pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>A drive job, drive missing: the flag does not help</b><span class="state s-err">ERROR</span></div>
+<pre><span class="dim"># Job "photos" was set up on the USB drive at /media/will/USB.
+# The drive is not plugged in.</span>
+<span class="p">$</span> erawan backup run ~/Pictures /media/will/USB/photos --job photos
+<span class="err">erawan backup run: error: Job photos writes to /media/will/USB/photos on
+/media/will/USB, which is not mounted now; mount it and run again</span>
+<span class="dim">exit=2   (no hint to add the flag: it is the wrong advice here)</span>
+
+<span class="p">$</span> erawan backup run ~/Pictures /media/will/USB/photos --job photos --allow-root-dest
+<span class="err">erawan backup run: error: Job photos was set up on /media/will/USB, which
+is not mounted now, so /media/will/USB/photos would be on the system
+disk; mount it and run again (--allow-root-dest does not move an
+existing job onto the system disk)</span>
+<span class="dim">exit=2</span>
+
+<span class="dim"># With the drive plugged in, the flag is simply unused:</span>
+<span class="p">$</span> erawan backup run ~/Pictures /media/will/USB/photos --job photos --allow-root-dest
+<span class="dim">  …runs normally on /media/will/USB…</span></pre></div>
+
+</div>
+</body>
+</html>

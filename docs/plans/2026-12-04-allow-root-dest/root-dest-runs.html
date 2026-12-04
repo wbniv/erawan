@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!-- Plan mockup: --allow-root-dest, the four run states. Self-contained, 1440x900. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup — --allow-root-dest: refused, accepted, refused again, unsafe folders</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1440px; height: 900px; overflow: hidden;
+    background: #11151c; color: #d8dee9;
+    font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  header { display: flex; align-items: center; padding: 14px 24px; border-bottom: 1px solid #2a3140; background: #171c25; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  header .tag { margin-left: auto; font: 600 11px ui-monospace, monospace; color: #8a93a6; border: 1px solid #2a3140; border-radius: 10px; padding: 2px 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 16px; padding: 16px; height: calc(900px - 53px); }
+  .term { background: #0b0e13; border: 1px solid #2a3140; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 7px 12px; background: #1b212c; border-bottom: 1px solid #2a3140; font: 12px ui-monospace, monospace; color: #8a93a6; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #3b4252; }
+  .bar b { margin-left: 8px; color: #d8dee9; font-weight: 600; }
+  .bar .state { margin-left: auto; padding: 1px 8px; border-radius: 9px; font-weight: 700; font-size: 11px; }
+  pre { margin: 0; padding: 12px 14px; font: 12px/1.55 ui-monospace, "JetBrains Mono", Menlo, monospace; white-space: pre-wrap; overflow: hidden; flex: 1; }
+  .p { color: #e5b567; } .ok { color: #8fd18b; } .warn { color: #e5b567; } .err { color: #ef7d7d; } .dim { color: #6c768a; } .hl { color: #88c0ff; } .b { font-weight: 700; color: #eceff4; }
+  .s-ok { background: #1f3a24; color: #8fd18b; } .s-warn { background: #3a3220; color: #e5b567; } .s-err { background: #3e2024; color: #ef7d7d; } .s-dim { background: #262c38; color: #8a93a6; }
+</style>
+</head>
+<body>
+<header><h1>--allow-root-dest on a one-partition laptop: the four run states</h1><span class="tag">MOCKUP: NOT SHIPPED</span></header>
+<div class="grid">
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>Flag absent: refused, as today</b><span class="state s-err">ERROR</span></div>
+<pre><span class="dim"># findmnt: / (ext4), /boot/efi, tmpfs. Nothing else is mounted.</span>
+<span class="p">$</span> erawan phone receive ~/Pictures/Phone
+<span class="err">erawan phone receive: error: Local --dest must be below a mounted
+filesystem, not the root filesystem; to write to the system disk on
+purpose, add --allow-root-dest</span>
+<span class="dim">exit=2 · no job state, no folder created</span>
+
+<span class="p">$</span> erawan backup run ~/Documents ~/Backups/documents
+<span class="err">erawan backup run: error: Local --dest must be below a mounted
+filesystem, not the root filesystem; to write to the system disk on
+purpose, add --allow-root-dest</span>
+<span class="dim">exit=2</span></pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>Flag given: accepted and recorded</b><span class="state s-ok">LOADED</span></div>
+<pre><span class="p">$</span> erawan phone receive ~/Pictures/Phone --allow-root-dest
+<span class="b">📲 Receiving with Quick Share as "Erawan on laptop"</span>
+   job receive-to-phone-8c41e07a2b · into /home/will/Pictures/Phone
+   <span class="warn">on the system disk (--allow-root-dest)</span>
+   helper quickshare-cli-py · listening on 192.168.4.20:41237
+  <span class="dim">Waiting… Ctrl‑C stops.</span>
+
+<span class="p">$</span> erawan backup run ~/Documents ~/Backups/documents --allow-root-dest
+<span class="warn">⚠ /home/will/Backups/documents is on the system disk (--allow-root-dest):
+  this copy is lost if that disk fails.</span>
+<span class="dim">  …the run continues as for any local destination…</span>
+
+<span class="p">$</span> jq '{destination_mount, allow_root_dest}' ~/.local/state/erawan/documents-to-documents-4d1f09ab32/job.json
+{ <span class="hl">"destination_mount"</span>: "/", <span class="hl">"allow_root_dest"</span>: true }</pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>Second run without the flag: refused</b><span class="state s-err">ERROR</span></div>
+<pre><span class="p">$</span> erawan phone receive --job receive-to-phone-8c41e07a2b
+<span class="err">erawan phone receive: error: Job receive-to-phone-8c41e07a2b writes to
+/home/will/Pictures/Phone on the system disk (root filesystem); add
+--allow-root-dest to run it</span>
+<span class="dim">exit=2</span>
+
+<span class="dim"># The rerun hints a receive job prints carry the flag:</span>
+<span class="err">✗ Received 2 files (8.3 MB) in 1 transfer; 1 accepted file did not arrive.</span>
+  Quick Share can't resume: run the same command again, then send the
+  missing files from the phone:
+    erawan phone receive --job receive-to-phone-8c41e07a2b --allow-root-dest
+
+<span class="dim"># A mount that appears later is a different filesystem:</span>
+<span class="err">erawan backup run: error: Job documents-to-documents-4d1f09ab32 writes to
+the system disk, but /home/will/Backups/documents is now on /home; the
+filesystem changed, so start a new job for it</span></pre></div>
+
+<div class="term"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><b>Unsafe folders: refused even with the flag</b><span class="state s-err">ERROR</span></div>
+<pre><span class="p">$</span> erawan backup run ~/Documents /var/backups/docs --allow-root-dest
+<span class="err">error: --allow-root-dest: /var/backups/docs is inside /var, a system folder</span>
+<span class="p">$</span> erawan backup run ~/Documents /media/will/USB/docs --allow-root-dest
+<span class="err">error: --allow-root-dest: on the system disk, DEST must be a folder inside
+your home folder (/home/will); /media/will/USB/docs is not</span>
+<span class="p">$</span> erawan backup run ~/Documents ~ --allow-root-dest
+<span class="err">error: --allow-root-dest: /home/will is your home folder; give a dedicated
+folder inside it, such as /home/will/Backups</span>
+<span class="p">$</span> erawan backup run ~/Documents ~/usb/docs --allow-root-dest
+<span class="err">error: --allow-root-dest: /home/will/usb is where /etc/fstab mounts a
+filesystem, and it is not mounted now; mount it, or choose another folder</span>
+<span class="p">$</span> erawan backup run ~/Documents ~/link-to-etc/docs --allow-root-dest
+<span class="err">error: --allow-root-dest: /etc/docs is inside /etc, a system folder</span>
+<span class="p">$</span> erawan backup run ~/Music ~/Pictures --allow-root-dest
+<span class="err">error: --allow-root-dest: /home/will/Pictures already holds files; a new job
+on the system disk needs a new or empty folder</span>
+<span class="p">$</span> erawan backup run ~/Documents ~/shared-by-root/docs --allow-root-dest
+<span class="err">error: --allow-root-dest: /home/will/shared-by-root belongs to another
+user; choose a folder you own</span></pre></div>
+
+</div>
+</body>
+</html>
