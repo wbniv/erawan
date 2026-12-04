@@ -11,8 +11,10 @@ lookup off.
 
 KDE Connect (Wi-Fi, no developer options): reads the paired phones from the
 user's own KDE Connect daemon over D-Bus. It never mounts, pairs or starts the
-daemon. For a paired phone that is not reachable, it probes the phone's last
-known address and says when this host's own firewall rejects the probe.
+daemon. When a paired phone has a known address (from its KDE Connect mount)
+and no live mount, whether KDE Connect calls it unreachable or still reachable,
+it probes that address and says when this host's own firewall rejects the
+probe. The check stops after 10 seconds and says so if KDE Connect is slower.
 ERAWAN_BUSCTL names the busctl client; empty switches this section off.
 """
 
@@ -103,21 +105,19 @@ def report(phones):
 
 
 KDE_MARKS = {'reachable': '●', 'no-sftp': '▲', 'firewall': '✗', 'unreachable': '○'}
-PERMISSIONS = ['Fix, on the phone:',
-               '  Settings → Apps → Special app access → All files access → KDE Connect ON']
 
 
 def kdeconnect_lines(phone):
     state = phone['state']
     lines = [f"  {KDE_MARKS.get(state, '?')} {state:<12} {phone['name']}  {phone['id']}"]
     if state == 'reachable':
-        lines.append(INDENT + (f"mounted at {phone['mount_point']}" if phone['mounted'] else
-                               'not mounted (a backup job mounts it)'))
-        error = phone.get('mount_error')
-        if error:
-            lines.append(INDENT + f'Last mount error: {error}')
-            if 'permission' in error.lower():
-                lines += ['  ' + step for step in PERMISSIONS]
+        if phone['mounted']:
+            lines.append(INDENT + f"mounted at {phone['mount_point']}")
+        elif phone.get('mount_stalled'):
+            lines += [INDENT + f"mounted at {phone['mount_point']},",
+                      INDENT + 'but the mount does not answer (a backup job remounts it)']
+        else:
+            lines.append(INDENT + 'not mounted (a backup job mounts it)')
         lines += ['  Use it:',
                   f"    erawan backup plan 'kdeconnect://{phone['name']}/storage/emulated/0/DCIM'"
                   ' DEST']
@@ -147,12 +147,13 @@ def kdeconnect_lines(phone):
 
 def kdeconnect_report(found):
     lines = ['📶 KDE Connect phones (Wi-Fi, no developer options)']
-    if found['problem'] and not found['daemon']:
+    timed_out = found.get('timed_out')
+    if found['problem'] and not found['daemon'] and not timed_out:
         lines += [f"  {found['problem']}",
                   '  To copy over Wi-Fi without a cable: install KDE Connect on this computer',
                   '  (Debian and Ubuntu: apt install kdeconnect) and on the phone, and pair them.']
         return '\n'.join(lines)
-    if not found['phones']:
+    if not found['phones'] and not timed_out:
         lines += ['  No phone paired with KDE Connect.',
                   '  Install KDE Connect on the phone (Play Store or F-Droid) and pair it with '
                   'this computer.']

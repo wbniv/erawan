@@ -22,9 +22,11 @@ ERAWAN_BUSCTL names the busctl client; empty switches KDE Connect off.
 
 from __future__ import annotations
 
+import contextvars
 import errno
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -34,6 +36,8 @@ import socket
 import stat
 import struct
 import subprocess
+import threading
+import time
 
 from adb_endpoint import PhoneEndpointChanged, PhoneUnavailable, canonical
 
@@ -56,11 +60,50 @@ PORTS = '1714–1764'
 MOUNT_TIMEOUT = 60  # seconds busctl waits for mountAndWait
 CALL_TIMEOUT = 15
 PROBE_DEADLINE = 1.0  # seconds; a failure guard only, never the success path
+# A stat of the mount root: answered from the kernel's or sshfs's cache in
+# microseconds, or by one SFTP round trip over Wi-Fi. A root that has not answered
+# in 5 s is treated as not live. On a half-dead sshfs that stat would otherwise wait
+# until sshfs gives up: KDE Connect starts it with ServerAliveInterval=30, so about
+# 90 s (seen as phone list running past 60 s in the plan's step 18).
+STAT_TIMEOUT = 5.0
+# The whole KDE Connect check in phone list. A healthy listing takes about 1 s;
+# 10 s leaves room for one stalled mount (5 s) and one firewall probe (2 s) and is
+# the usual limit for keeping a person's attention on a command that is working.
+DOCTOR_DEADLINE = 10.0
 OTHER_TYPES = ('desktop', 'laptop', 'tv')  # paired devices that are not phones or tablets
 
 
 class KdeConnectMissing(RuntimeError):
     """The KDE Connect daemon is not on the session bus (Erawan never starts it)."""
+
+
+class DoctorDeadline(Exception):
+    """The phone doctor's time ran out. Raised only while ``phones()`` runs, and
+    not a RuntimeError, so no per-call handler swallows it."""
+
+
+# The monotonic time the current phones() call must finish by; None elsewhere, so
+# mount() and backup jobs keep their own per-call timeouts.
+_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    'kdeconnect_doctor_deadline', default=None)
+
+
+def _within(limit: float) -> float:
+    """``limit`` seconds, cut to what is left of the doctor's deadline when one is set."""
+    end = _deadline.get()
+    if end is None:
+        return limit
+    left = end - time.monotonic()
+    if left <= 0:
+        raise DoctorDeadline
+    return min(limit, left)
+
+
+def _span(seconds: float) -> str:
+    """A busctl --timeout value: whole seconds as given, else milliseconds rounded up."""
+    if float(seconds).is_integer():
+        return str(int(seconds))
+    return f'{max(1, math.ceil(seconds * 1000))}ms'
 
 
 def is_kdeconnect(value) -> bool:
@@ -129,16 +172,22 @@ def binary() -> str | None:
     return found
 
 
-def _bus(args, *, timeout=CALL_TIMEOUT) -> list:
+def _bus(args, *, timeout=None) -> list:
+    """Run busctl. ``timeout`` defaults to CALL_TIMEOUT; inside ``phones()`` both
+    busctl's own timeout and the wait for it are cut to the doctor's deadline."""
     client = binary()
     if client is None:
         raise RuntimeError(f'KDE Connect is switched off ({ENV_BINARY} is empty)')
-    argv = [client, '--user', '--auto-start=no', '--json=short', f'--timeout={timeout}', *args]
+    timeout = CALL_TIMEOUT if timeout is None else timeout
+    wait = _within(timeout + 5)
+    timeout = min(timeout, wait)
+    argv = [client, '--user', '--auto-start=no', '--json=short', f'--timeout={_span(timeout)}',
+            *args]
     try:
         result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
-                                timeout=timeout + 5, check=False)
+                                timeout=wait, check=False)
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f'KDE Connect did not answer {args[3]} within {timeout} '
+        raise RuntimeError(f'KDE Connect did not answer {args[3]} within {timeout:g} '
                            'seconds') from exc
     except OSError as exc:
         raise RuntimeError(f'Cannot run busctl: {exc}') from exc
@@ -156,7 +205,7 @@ def _bus(args, *, timeout=CALL_TIMEOUT) -> list:
         raise RuntimeError(f'Unreadable answer from busctl for {args[3]}') from exc
 
 
-def call(path, interface, method, signature='', *values, timeout=CALL_TIMEOUT):
+def call(path, interface, method, signature='', *values, timeout=None):
     """One method call; returns the out-arguments as a list."""
     if method not in READ_METHODS + MOUNT_METHODS:
         raise ValueError(f'Erawan never calls KDE Connect {method}')
@@ -204,7 +253,7 @@ def has_sftp(device_id: str) -> bool:
     return bool(data and data[0])
 
 
-def sftp(device_id: str, method: str, *, timeout=CALL_TIMEOUT):
+def sftp(device_id: str, method: str, *, timeout=None):
     data = call(device_path(device_id) + '/sftp', SFTP_INTERFACE, method, timeout=timeout)
     return data[0] if data else None
 
@@ -241,14 +290,43 @@ def mount_entry(mount_point) -> dict | None:
     return None
 
 
-def is_live(mount_point) -> bool:
-    """The kernel lists the mount, and its root answers (a dead sshfs gives ENOTCONN)."""
+def _is_dir_within(path, timeout: float) -> bool | None:
+    """Whether ``path`` is a directory, or None when stat did not answer in ``timeout`` s.
+
+    A stat of a half-dead sshfs mount waits in the kernel until sshfs answers,
+    and Python cannot cancel it. So the stat runs in a daemon thread; one that
+    has not answered in time is left behind, never joined, and ends when sshfs
+    gives up or the process exits.
+    """
+    answer = {}
+    done = threading.Event()
+
+    def worker():
+        try:
+            answer['dir'] = stat.S_ISDIR(os.stat(path).st_mode)
+        except OSError:
+            answer['dir'] = False
+        finally:
+            done.set()
+    threading.Thread(target=worker, name='erawan-mount-stat', daemon=True).start()
+    if not done.wait(timeout):  # a failure guard: the stat's own answer is the success path
+        return None
+    return answer['dir']
+
+
+def mount_state(mount_point) -> str:
+    """``live``: the kernel lists the mount and its root answers. ``dead``: listed,
+    but stat fails (a dead sshfs gives ENOTCONN). ``stalled``: listed, but its root
+    did not answer within STAT_TIMEOUT. ``absent``: not listed."""
     if not mount_point or mount_entry(mount_point) is None:
-        return False
-    try:
-        return stat.S_ISDIR(os.stat(mount_point).st_mode)
-    except OSError:
-        return False
+        return 'absent'
+    answer = _is_dir_within(mount_point, _within(STAT_TIMEOUT))
+    return 'stalled' if answer is None else 'live' if answer else 'dead'
+
+
+def is_live(mount_point) -> bool:
+    """The kernel lists the mount, and its root answers within STAT_TIMEOUT."""
+    return mount_state(mount_point) == 'live'
 
 
 # ── devices and the phone doctor ─────────────────────────────────────────────
@@ -257,11 +335,25 @@ def phones() -> dict:
     """Every paired KDE Connect phone and its state; never mounts or connects.
 
     Returns ``{'daemon': bool, 'phones': [...], 'problem': text or None,
-    'enabled': bool}``. States: ``reachable``, ``unreachable``, ``firewall``
-    (unreachable, and a probe to its last known address was rejected by this
-    host), ``no-sftp`` (reachable, but the filesystem plugin is not loaded).
+    'enabled': bool, 'timed_out': bool}``. States: ``reachable``,
+    ``unreachable``, ``firewall`` (a probe to its last known address was
+    rejected by this host), ``no-sftp`` (reachable, but the filesystem plugin is
+    not loaded).
+
+    The probe runs when the phone has a known address (from its KDE Connect row
+    in the kernel's mount table) and its mount is not live: the daemon calls it
+    unreachable, or still calls it reachable while the mount's root fails or
+    does not answer. A live mount is never probed.
+
+    The whole check stops at DOCTOR_DEADLINE: every busctl call, stat and probe
+    is cut to what is left, and ``timed_out`` says the list may be incomplete.
+    The daemon's ``getMountError`` is never read here: it can be stale after a
+    good mount (seen on a Pixel), so only a failed ``mount()`` reports it.
     """
-    found = {'enabled': True, 'daemon': False, 'phones': [], 'problem': None}
+    found = {'enabled': True, 'daemon': False, 'phones': [], 'problem': None,
+             'timed_out': False}
+    end = time.monotonic() + DOCTOR_DEADLINE
+    token = _deadline.set(end)
     try:
         if binary() is None:
             found['enabled'] = False
@@ -269,38 +361,53 @@ def phones() -> dict:
         names = device_names(paired_only=True)
         found['daemon'] = True
         for device_id in sorted(names):
-            info = device_info(device_id)
-            if info['type'] in OTHER_TYPES:
-                continue
-            phone = {**info, 'state': 'unreachable', 'mounted': False, 'mount_point': None,
-                     'address': None, 'probe': None}
-            if info['reachable']:
-                phone['state'] = 'reachable' if has_sftp(device_id) else 'no-sftp'
-            if phone['state'] != 'no-sftp':
-                try:
-                    point = sftp(device_id, 'mountPoint')
-                except RuntimeError:
-                    point = None
-                if point:
-                    entry = mount_entry(point)
-                    phone['mount_point'] = point
-                    phone['address'] = entry['address'] if entry else None
-                    phone['mounted'] = info['reachable'] and is_live(point)
-                if info['reachable'] and not phone['mounted']:
-                    error = sftp(device_id, 'getMountError')
-                    phone['mount_error'] = error or None
-            if phone['state'] == 'unreachable' and phone['address']:
-                phone['probe'] = probe(phone['address'])
-                if phone['probe']['verdict'] == 'local':
-                    phone['state'] = 'firewall'
-            found['phones'].append(phone)
+            phone = _doctor(device_id)
+            if phone is not None:
+                found['phones'].append(phone)
     except KdeConnectMissing as exc:
         found['problem'] = str(exc)
-    except (RuntimeError, ValueError) as exc:
-        found['problem'] = str(exc)
+    except (DoctorDeadline, RuntimeError, ValueError) as exc:
+        if isinstance(exc, DoctorDeadline) or time.monotonic() >= end:
+            found['timed_out'] = True
+            found['problem'] = (f'KDE Connect was too slow: the check stopped after '
+                                f'{DOCTOR_DEADLINE:g} seconds, so this list may be incomplete')
+        else:
+            found['problem'] = str(exc)
+    finally:
+        _deadline.reset(token)
     order = {'reachable': 0, 'no-sftp': 1, 'firewall': 2, 'unreachable': 3}
     found['phones'].sort(key=lambda phone: (order.get(phone['state'], 9), phone['name']))
     return found
+
+
+def _doctor(device_id: str) -> dict | None:
+    """One paired device's entry for ``phones()``; None for desktops, laptops and TVs."""
+    info = device_info(device_id)
+    if info['type'] in OTHER_TYPES:
+        return None
+    phone = {**info, 'state': 'unreachable', 'mounted': False, 'mount_stalled': False,
+             'mount_point': None, 'address': None, 'probe': None}
+    if info['reachable']:
+        phone['state'] = 'reachable' if has_sftp(device_id) else 'no-sftp'
+    if phone['state'] == 'no-sftp':
+        return phone
+    try:
+        point = sftp(device_id, 'mountPoint')
+    except RuntimeError:
+        point = None
+    if point:
+        entry = mount_entry(point)
+        phone['mount_point'] = point
+        phone['address'] = entry['address'] if entry else None
+        if info['reachable']:  # an unreachable phone's leftover mount is not touched
+            answer = mount_state(point)
+            phone['mounted'] = answer == 'live'
+            phone['mount_stalled'] = answer == 'stalled'
+    if phone['address'] and not phone['mounted']:
+        phone['probe'] = probe(phone['address'], deadline=_within(2 * PROBE_DEADLINE) / 2)
+        if phone['probe']['verdict'] == 'local':
+            phone['state'] = 'firewall'
+    return phone
 
 
 def resolve(location, *, expected: str | None = None) -> str:

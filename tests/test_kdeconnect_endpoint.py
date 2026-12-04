@@ -17,8 +17,10 @@ import stat
 import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 
 BIN = Path(__file__).resolve().parents[1] / 'bin'
@@ -305,6 +307,9 @@ class DbusTests(unittest.TestCase):
 
 
 NO_REJECTION = {'port': kde.PORT, 'verdict': 'none', 'detail': 'no rejection seen'}
+LOCAL_REJECTION = {'address': '192.168.4.35', 'port': kde.PORT, 'verdict': 'local',
+                   'detail': 'Operation not permitted'}
+PROBED = [call('192.168.4.35', deadline=kde.PROBE_DEADLINE)]  # one probe, within the deadline
 
 
 def stale_mount(fake, device_id=DEVICE):
@@ -336,6 +341,7 @@ class PhoneDoctorTests(unittest.TestCase):
                 methods = fake.methods()
         self.assertNotIn('mountAndWait', methods)  # the doctor never mounts
         self.assertNotIn('unmount', methods)
+        self.assertNotIn('getMountError', methods)  # stale after a good mount: never read
         return code, output.getvalue(), errors.getvalue()
 
     def test_reachable_phone_with_the_use_it_line(self):
@@ -347,12 +353,6 @@ class PhoneDoctorTests(unittest.TestCase):
         self.assertIn('not mounted (a backup job mounts it)', output)
         self.assertIn(f"erawan backup plan 'kdeconnect://{NAME}/storage/emulated/0/DCIM' DEST",
                       output)
-
-    def test_missing_permission_names_all_files_access(self):
-        code, output, _ = self.listing(
-            {DEVICE: {'name': NAME, 'mount_error': 'Permissions missing: filesystem access'}})
-        self.assertIn('Last mount error: Permissions missing: filesystem access', output)
-        self.assertIn('All files access → KDE Connect ON', output)
 
     def test_unreachable_without_an_address_gets_both_pieces_of_advice(self):
         code, output, _ = self.listing({DEVICE: {'name': NAME, 'reachable': False}})
@@ -374,7 +374,7 @@ class PhoneDoctorTests(unittest.TestCase):
                      'detail': 'Operation not permitted'}) as probed:
                 stale_mount(fake)
                 found = kde.phones()
-                probed.assert_called_once_with('192.168.4.35')
+                self.assertEqual(probed.call_args_list, PROBED)
         self.assertEqual(found['phones'][0]['state'], 'firewall')
         text = phone.kdeconnect_report(found)
         self.assertIn('✗ firewall', text)
@@ -388,6 +388,55 @@ class PhoneDoctorTests(unittest.TestCase):
             with FakeKdeConnect(Path(directory)), patch.object(kde, 'probe') as probed:
                 kde.phones()
         probed.assert_not_called()
+
+    def test_a_live_mount_is_never_probed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with FakeKdeConnect(Path(directory)) as fake, patch.object(kde, 'probe') as probed:
+                kde.mount(DEVICE)
+                found = kde.phones()
+        probed.assert_not_called()
+        self.assertTrue(found['phones'][0]['mounted'])
+
+    def test_a_reachable_phone_with_a_dead_mount_is_probed_and_the_firewall_named(self):
+        # Step 18 on the real Pixel, after the first call: a reject rule for the phone's
+        # address, the daemon still says reachable and mounted, the kernel still lists the
+        # sshfs row (so the address is known), but its root no longer answers.
+        def dead_mount(fake):
+            point = fake.read()['devices'][DEVICE]['mount_point']
+            stale_mount(fake)
+            fake.update(DEVICE, reachable=True)
+            os.rmdir(point)  # stat of the mount root fails, as on a dead sshfs
+        with tempfile.TemporaryDirectory() as directory:
+            with FakeKdeConnect(Path(directory)) as fake, \
+                 patch.object(kde, 'probe', return_value=LOCAL_REJECTION) as probed:
+                dead_mount(fake)
+                found = kde.phones()
+                self.assertEqual(probed.call_args_list, PROBED)
+        item = found['phones'][0]
+        self.assertEqual((item['state'], item['reachable'], item['mounted']),
+                         ('firewall', True, False))
+        text = phone.kdeconnect_report(found)
+        self.assertIn('✗ firewall', text)
+        self.assertIn("Blocked by this host's firewall: a probe to 192.168.4.35 port 1716", text)
+        self.assertIn('Allow TCP and UDP 1714–1764 to and from 192.168.4.35', text)
+        self.assertNotIn('Use it:', text)
+        # No rejection seen: still reachable, and the advice stays the plain one.
+        code, output, _ = self.listing(prepare=dead_mount)
+        self.assertIn('● reachable', output)
+        self.assertIn('not mounted (a backup job mounts it)', output)
+
+    def test_a_stale_mount_error_is_never_shown_under_a_phone_that_is_not_mounted(self):
+        # Step 14 on the real Pixel: getMountError still said "Permissions missing" after
+        # mountAndWait had succeeded, so phone list gave a false "Fix, on the phone" hint.
+        code, output, _ = self.listing(
+            {DEVICE: {'name': NAME, 'mount_error': 'Permissions missing: filesystem access'}})
+        self.assertIn('not mounted (a backup job mounts it)', output)
+        self.assertNotIn('Permissions missing', output)
+        self.assertNotIn('Fix, on the phone', output)
+        code, output, _ = self.listing(
+            {DEVICE: {'name': NAME, 'mount_error': 'Permissions missing: filesystem access'}},
+            '--json')
+        self.assertNotIn('mount_error', json.loads(output)['kdeconnect']['phones'][0])
 
     def test_no_sftp_no_daemon_no_pairing_and_other_device_types(self):
         code, output, _ = self.listing({DEVICE: {'name': NAME, 'sftp': False}})
@@ -421,6 +470,139 @@ class PhoneDoctorTests(unittest.TestCase):
                  patch.object(adb_endpoint, 'SYSFS', root), redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(phone.main([]), 0)
         self.assertNotIn('KDE Connect', out.getvalue())
+
+
+class DoctorDeadlineTests(unittest.TestCase):
+    """Step 18's hang: the first phone list with a reject rule ran past 60 s.
+
+    Two ways it could block, each reproduced here with fakes: a stat of the mount
+    root that never returns (a half-dead sshfs), and a daemon that answers every
+    call slowly. Each runs ``phones()`` in a worker thread so that a regression
+    shows as a failed bound, not as a test run that never ends.
+    """
+
+    GUARD = 8.0  # seconds; a failure guard only
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def timed_phones(self):
+        result, started = {}, time.monotonic()
+
+        def work():
+            result['found'] = kde.phones()
+            result['took'] = time.monotonic() - started
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        worker.join(self.GUARD)
+        self.assertFalse(worker.is_alive(),
+                         f'phones() still running after {self.GUARD:g} s: it is not bounded')
+        return result['found'], result['took']
+
+    def test_a_stat_that_never_returns_is_abandoned_and_the_firewall_named(self):
+        release = threading.Event()
+        real_stat = os.stat
+        with FakeKdeConnect(self.root) as fake, \
+             patch.object(kde, 'STAT_TIMEOUT', 0.3), \
+             patch.object(kde, 'probe', return_value=LOCAL_REJECTION) as probed:
+            point = fake.read()['devices'][DEVICE]['mount_point']
+            stale_mount(fake)
+            fake.update(DEVICE, reachable=True)  # the daemon has not noticed
+
+            def stat(path, *args, **kwargs):
+                if os.fspath(path) == point:
+                    release.wait()  # a FUSE request the dead sshfs never answers
+                return real_stat(path, *args, **kwargs)
+            try:
+                with patch('os.stat', side_effect=stat):
+                    found, took = self.timed_phones()
+            finally:
+                release.set()
+        self.assertLess(took, 0.3 + 3.0)
+        self.assertEqual(probed.call_args_list, PROBED)
+        item = found['phones'][0]
+        self.assertEqual((item['state'], item['mounted'], item['mount_stalled']),
+                         ('firewall', False, True))
+        self.assertIsNone(found['problem'])
+
+    def test_a_stalled_mount_without_a_rejection_says_it_does_not_answer(self):
+        release = threading.Event()
+        real_stat = os.stat
+        with FakeKdeConnect(self.root) as fake, \
+             patch.object(kde, 'STAT_TIMEOUT', 0.3), \
+             patch.object(kde, 'probe', side_effect=lambda address, **_: {
+                 'address': address, **NO_REJECTION}):
+            point = fake.read()['devices'][DEVICE]['mount_point']
+            stale_mount(fake)
+            fake.update(DEVICE, reachable=True)
+
+            def stat(path, *args, **kwargs):
+                if os.fspath(path) == point:
+                    release.wait()
+                return real_stat(path, *args, **kwargs)
+            try:
+                with patch('os.stat', side_effect=stat):
+                    found, _ = self.timed_phones()
+            finally:
+                release.set()
+        text = phone.kdeconnect_report(found)
+        self.assertIn('● reachable', text)
+        self.assertIn(f'mounted at {point},\n' + phone.INDENT +
+                      'but the mount does not answer (a backup job remounts it)', text)
+        self.assertTrue(found['phones'][0]['mount_stalled'])
+        self.assertFalse(found['phones'][0]['mounted'])
+
+    def test_mount_does_not_hang_on_a_stat_that_never_returns(self):
+        release = threading.Event()
+        real_stat = os.stat
+        with FakeKdeConnect(self.root) as fake, patch.object(kde, 'STAT_TIMEOUT', 0.3):
+            point = kde.mount(DEVICE)
+
+            def stat(path, *args, **kwargs):
+                if os.fspath(path) == point:
+                    release.wait()
+                return real_stat(path, *args, **kwargs)
+            outcome, started = {}, time.monotonic()
+
+            def work():
+                try:
+                    kde.mount(DEVICE)
+                except Exception as exc:  # noqa: BLE001 - the test checks which
+                    outcome['error'] = exc
+                outcome['took'] = time.monotonic() - started
+            try:
+                with patch('os.stat', side_effect=stat):
+                    worker = threading.Thread(target=work, daemon=True)
+                    worker.start()
+                    worker.join(self.GUARD)
+                    self.assertFalse(worker.is_alive(),
+                                     f'mount() still running after {self.GUARD:g} s')
+            finally:
+                release.set()
+            self.assertIsInstance(outcome.get('error'), adb_endpoint.PhoneUnavailable)
+            self.assertLess(outcome['took'], 2 * 0.3 + 3.0)
+            self.assertEqual(fake.methods().count('unmount'), 1)
+
+    def test_a_slow_daemon_cannot_stretch_the_listing_past_the_deadline(self):
+        # Three phones and a daemon that takes 0.6 s per answer: 13 calls, about 8 s
+        # unbounded. The deadline stops the listing and says so.
+        devices = {f'{index:032x}': {'name': f'Phone {index}'} for index in (1, 2, 3)}
+        with FakeKdeConnect(self.root, devices) as fake, \
+             patch.object(kde, 'DOCTOR_DEADLINE', 1.5):
+            value = fake.read()
+            value['delay'] = 0.6
+            fake.write(value)
+            found, took = self.timed_phones()
+        self.assertLess(took, 1.5 + 2.0)
+        self.assertIn('stopped after 1.5 seconds', found['problem'])
+        text = phone.kdeconnect_report(found)
+        self.assertIn('note: KDE Connect was too slow', text)
+        self.assertNotIn('No phone paired', text)
+        self.assertNotIn('apt install kdeconnect', text)
 
 
 class KdeConnectJobTests(unittest.TestCase):

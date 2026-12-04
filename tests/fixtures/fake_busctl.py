@@ -9,11 +9,16 @@ with the "phone's" files) into the mount table named by FAKE_MOUNTINFO;
 ``unmount`` removes the row. Answers use the shapes the real busctl prints with
 ``--json=short`` (seen against kdeconnectd 25.12). Every invocation is appended
 to FAKE_BUSCTL_LOG as one JSON argv per line.
+
+A top-level ``"delay": SECONDS`` makes the daemon slow: every call waits that
+long before answering, and, like the real busctl, gives up with "Connection
+timed out" at its own ``--timeout`` when the delay is longer.
 """
 
 import json
 import os
 import sys
+import time
 
 
 def save(path, state):
@@ -57,6 +62,17 @@ def main():
     if not state.get('daemon', True):
         print('Call failed: Name "org.kde.kdeconnect" does not exist', file=sys.stderr)
         return 1
+    delay = float(state.get('delay', 0))
+    if delay:
+        span = next((item.split('=', 1)[1] for item in flags
+                     if item.startswith('--timeout=')), None)
+        limit = (None if span is None else
+                 float(span[:-2]) / 1000 if span.endswith('ms') else float(span))
+        if limit is not None and delay >= limit:
+            time.sleep(limit)  # the slowness is the point of this switch
+            print('Call failed: Connection timed out', file=sys.stderr)
+            return 1
+        time.sleep(delay)
     verb, service, object_path, interface, *members = rest
     if service != 'org.kde.kdeconnect':
         print(f'Call failed: Name "{service}" does not exist', file=sys.stderr)
