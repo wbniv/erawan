@@ -12,9 +12,11 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +26,7 @@ sys.path.insert(0, str(BIN))
 import backup  # noqa: E402
 import phone_receive  # noqa: E402
 import progress  # noqa: E402
+import quickshare_helper  # noqa: E402
 
 
 def sha(data):
@@ -37,6 +40,15 @@ def pattern(name, size):
 
 
 class ReceiveCase(unittest.TestCase):
+    # The "card" is a temporary directory, so its real free space is the host disk's.
+    # When that fell below 1 GiB during a full run (2026-12-04), the policy declined
+    # every offer, and under --once a declined offer keeps the session waiting for
+    # the next one (by design), so a test hung for hours. The card's free space is
+    # part of the fixture instead; a test that needs it low patches free_bytes itself.
+    CARD_FREE = 64 * 1024 ** 3
+    # A failure guard only: a run that hasn't ended by then has its helper killed and
+    # the test fails, naming the hang, instead of stalling the suite.
+    RUN_GUARD = 60.0
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -52,8 +64,12 @@ class ReceiveCase(unittest.TestCase):
             'FAKE_QUICKSHARE_LOG': str(self.log),
             'XDG_STATE_HOME': str(self.root / 'xdg')})
         self.environment.start()
+        self.card_free = patch.object(phone_receive, 'free_bytes',
+                                      lambda path: self.CARD_FREE)
+        self.card_free.start()
 
     def tearDown(self):
+        self.card_free.stop()
         self.environment.stop()
         self.directory.cleanup()
 
@@ -63,10 +79,35 @@ class ReceiveCase(unittest.TestCase):
             (['--state-dir', str(self.state)] if state else []) + \
             ['--dest-mount', str(self.card), '--name', 'Erawan on test', *extra]
         output, errors = io.StringIO(), io.StringIO()
+        sessions, hung = [], threading.Event()
+        real_start = quickshare_helper.QuickshareCli.start
+
+        def start(helper, *args, **kwargs):
+            session = real_start(helper, *args, **kwargs)
+            sessions.append(session)
+            return session
+
+        def end_the_hang():
+            hung.set()
+            for session in sessions:
+                try:
+                    os.killpg(session.pid, signal.SIGKILL)  # the helper leads its own group
+                except ProcessLookupError:
+                    pass
+        guard = threading.Timer(self.RUN_GUARD, end_the_hang)
+        guard.daemon = True
         with patch.object(Path, 'is_mount', lambda path: path in (self.card, Path('/'))), \
+             patch.object(quickshare_helper.QuickshareCli, 'start', start), \
              redirect_stdout(output), redirect_stderr(errors):
-            code = phone_receive.main(arguments)
+            guard.start()
+            try:
+                code = phone_receive.main(arguments)
+            finally:
+                guard.cancel()
         self.output, self.errors = output.getvalue(), errors.getvalue()
+        self.assertFalse(hung.is_set(),
+                         f'erawan phone receive did not end within {self.RUN_GUARD:g} s, so its '
+                         'helper was killed. Output:\n' + self.output + self.errors)
         return code
 
     def answers(self):
@@ -341,6 +382,28 @@ class ReceiveTests(ReceiveCase):
         self.assertEqual(code, 1, self.output + self.errors)
         self.assertEqual(self.dest_names(), ['.erawan-partial', 'kept.jpg', 'new.txt'])
         self.assertEqual(sorted(path.name for path in inbox.iterdir()), ['stray.bin'])
+
+    def test_the_hosts_free_space_never_reaches_these_tests(self):
+        # 2026-12-04: a full run hung 3 h 36 min in the test above. The host disk had
+        # dipped below 1 GiB free, the card (a temporary directory) reported that, the
+        # policy declined new.txt, and --once went on waiting for an offer that never came.
+        nearly_full = os.statvfs_result((4096, 4096, 1000, 10, 10, 1000, 10, 10, 0, 255))
+        with patch('os.statvfs', return_value=nearly_full):
+            code = self.receive({'transfers': [{'files': [{'name': 'new.txt', 'content': 'n'}]}]},
+                                '--yes', '--once')
+        self.assertEqual(code, 0, self.output + self.errors)
+        self.assertEqual(self.answers(), ['y'])
+        self.assertEqual(self.dest_names(), ['new.txt'])
+
+    def test_a_run_that_never_ends_fails_loudly_instead_of_hanging(self):
+        # Under --once a declined offer keeps the session waiting for the next one, and
+        # this scenario never sends one: the guard must end it and fail the test.
+        self.RUN_GUARD = 2.0
+        with self.assertRaisesRegex(AssertionError, 'did not end within 2 s'):
+            self.receive({'transfers': [{'files': [], 'texts': [{'title': 'a link'}]}]},
+                         '--yes', '--once')
+        self.assertEqual(self.answers(), ['n'])
+        self.assertIn('Declined: text and links are not files', self.errors)
 
     def test_expect_sha256_confirms_or_holds_back(self):
         listing = self.root / 'episodes.sha256'
