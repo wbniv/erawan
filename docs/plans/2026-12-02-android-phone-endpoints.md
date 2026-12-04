@@ -1089,7 +1089,7 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
 
     **PASS.** A link from Chrome was declined as not a file, and an 815.4 MB video was declined against the 1 MiB cap before any byte arrived. The destination stayed empty (the staging folder was removed on stop). Not shown: the phone's own display of the declined transfers, which the person at the phone did not report.
 
-29. **PENDING (the owner's step: Pixel on the same Wi‑Fi as this computer, VPN off, Quick Share visibility "Everyone"; USB debugging on for the `adb` lines).** The helper patched to send keep‑alives receives the 815.4&nbsp;MB video from step 26 whole. The patch is two commits on a local branch `keepalive` in a scratch clone of [quickshare-cli-py](https://github.com/adityatelange/quickshare-cli-py) at `891c73b`: `3dc5763` (*receive: send every encrypted frame through one locked method*) and `67224f9` (*receive: send KEEP_ALIVE frames while a connection is open*). It was not posted upstream; the draft description is `qs-upstream/PR.md` in the same scratch folder. The patched helper runs from its own virtualenv in that folder. The installed helper in `~/.local/share/uv/tools/quickshare-cli-py`, which Erawan uses, is not touched. Stop any running `erawan phone receive` first, because both advertise the same device. The scratch folder is cleared by a reboot: if it is gone, clone again, check out `891c73b` and ask for the two commits again.
+29. **RUN 2026‑12‑04: PASS.** The helper patched to send keep‑alives receives the 815.4&nbsp;MB video from step 26 whole. The patch is two commits on a local branch `keepalive` in a scratch clone of [quickshare-cli-py](https://github.com/adityatelange/quickshare-cli-py) at `891c73b`: `3dc5763` (*receive: send every encrypted frame through one locked method*) and `67224f9` (*receive: send KEEP_ALIVE frames while a connection is open*). It was not posted upstream; the draft description is `qs-upstream/PR.md` in the same scratch folder. The patched helper runs from its own virtualenv in that folder. The installed helper in `~/.local/share/uv/tools/quickshare-cli-py`, which Erawan uses, is not touched. Stop any running `erawan phone receive` first, because both advertise the same device. The scratch folder is cleared by a reboot: if it is gone, clone again, check out `891c73b` and ask for the two commits again.
 
     ```text
     $ S=/tmp/claude-1000/-home-will-erawan/4ff16dc9-05a5-4c57-9cca-4baccd4d5f55/scratchpad
@@ -1106,6 +1106,31 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     ```
 
     Expected: the `ConnectionRequest` line records the keep‑alive interval and timeout the phone announces (`0` means none, and then the patch uses 5&nbsp;s). A `-> KEEP_ALIVE seq_num=N` line appears about every 5&nbsp;s from the offer to the end, which is about 55 lines for 815.4&nbsp;MB at 2.9&nbsp;MB/s. The log ends with `outcome=completed`, not `outcome=sender_disconnected`. The two SHA‑256 values are equal, and the folder holds only the video, with no `.part` file. `uv pip install -e` fetches `editables` from PyPI. Where PyPI can't be reached, `uv pip install ./qs-upstream` installs from the local cache (that worked on 2026‑12‑04).
+
+    Run 2026‑12‑04 11:20 to 11:30 (VPN off, Pixel on `eero-th` with the cable in, Quick Share set to Everyone, phone unlocked), the **patched** helper from the scratch clone (`keepalive` at `67224f9`), run directly with `--debug` and no Erawan, in a separate virtualenv (`uv venv -p 3.10`, then `uv pip install ./qs-upstream`; the editable install in the commands above needs PyPI for `editables`). The installed helper at `891c73b` has no keep‑alive code (0 matches); the venv copy has 10.
+
+    ```text
+    $ $S/qs-patched-venv/bin/quickshare receive -o /dev/shm/qs-patched --yes --debug --no-color -n "Erawan on will-latitude5320"
+    [186.882s] server    <- ConnectionRequest (keep-alive interval 0 ms, timeout 0 ms; 0 = not announced)
+    [187.268s] receive   offered '<video>.mkv' (815437060 bytes, payload_id=-8154852773733986851, type=VIDEO)
+    [191.980s] receive   -> KEEP_ALIVE seq_num=1
+    [196.981s] receive   -> KEEP_ALIVE seq_num=2        (and so on every 5 s; the old helper was cut off at about 35 s, which is seq_num=7)
+    [232.002s] receive   -> KEEP_ALIVE seq_num=9        (45 s into the transfer: the point where every earlier run died)
+    [572.237s] receive   -> KEEP_ALIVE seq_num=77
+    [572.381s] server    connection finished, outcome=completed
+    <video>.mkv: 100%|██████████| 778M/778M [06:24<00:00, 2.12MB/s]
+    Transfer finished. Saved: /dev/shm/qs-patched/<video>.mkv
+    $ grep -c -- '-> KEEP_ALIVE' qs-patched.log
+    77
+    $ stat -c '%s bytes' /dev/shm/qs-patched/<video>.mkv        → 815437060 bytes   (the announced size)
+    $ sha256sum /dev/shm/qs-patched/<video>.mkv                  → 4ee27e8e27a01df271ed71a6c71a3cf943b53430085491de35b0ae32e664f54d
+    $ adb -s 3A131FDJG005WF shell "sha256sum '/storage/emulated/0/Download/torrents/<video>.mkv'"
+    4ee27e8e27a01df271ed71a6c71a3cf943b53430085491de35b0ae32e664f54d       (815437060 bytes)
+    ```
+
+    Two notes. The phone announced **no** keep‑alive interval or timeout (`0 ms`, `0 = not announced`), so the patch used its 5 s default; it did not need the announced value. And `find /sdcard` finds nothing because `/sdcard` is a symlink that `find` does not follow: the file was found with `find /storage/emulated/0 -iname '*survivor*'`, so the `find /sdcard …` line in the commands above must use `/storage/emulated/0`.
+
+    **PASS.** With keep‑alive frames the 815.4 MB video arrived whole in 6 min 24 s, more than ten times the 30 s that killed it before, and its SHA‑256 equals the phone's own over adb. This proves the cause given in step 26 and the patch. Not yet done: the optional run through Erawan with `ERAWAN_QUICKSHARE=…/qs-patched-venv/bin/quickshare` (step 26 itself, with a Wi‑Fi drop caused on purpose), and filing the patch upstream (the owner's call).
 
     Optional: step 26 itself through Erawan with the patched helper. This needs a mounted destination, or `/dev/shm` as in step 26.
 
