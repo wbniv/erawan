@@ -728,7 +728,7 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     $ sudo nft delete table inet erawan_probe_test
     ```
 
-28. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 18 again, with the fixes from `8eae260` (*Phone doctor: deadline, bounded stat, probe for a reachable phone*, under Design notes). Numbered after the phase 1c steps so their numbers stay. Expected: with the reject rule in place, every `phone list` returns within the KDE Connect deadline (10&nbsp;s for that section; the whole command well under 15&nbsp;s) and exits 0. While the kernel still lists the phone's mount row, each call shows `✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`. Once the row has gone, there is no address left to probe, so the plain advice is expected: record when that happens. After the rule is removed, the table is gone and the phone is `reachable` again.
+28. **RUN 2026‑12‑04: PARTLY PASSES, the firewall is named but the time bound was not met (see the result below).** (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`.) Step 18 again, with the fixes from `8eae260` (*Phone doctor: deadline, bounded stat, probe for a reachable phone*, under Design notes). Numbered after the phase 1c steps so their numbers stay. Expected: with the reject rule in place, every `phone list` returns within the KDE Connect deadline (10&nbsp;s for that section; the whole command well under 15&nbsp;s) and exits 0. While the kernel still lists the phone's mount row, each call shows `✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`. Once the row has gone, there is no address left to probe, so the plain advice is expected: record when that happens. After the rule is removed, the table is gone and the phone is `reachable` again.
 
     ```text
     $ ID=3c0ced8d48eb48be817773b3034137a7; PHONE=192.168.4.35
@@ -746,6 +746,38 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
     $ ping -c2 $PHONE
     $ erawan phone list; echo "exit=$?"
     ```
+
+
+    Result, 2026‑12‑04 10:56 (VPN off, Pixel on `eero-th`, KDE Connect connected after the owner opened the app). The commands ran in the order above; raw output:
+
+    ```text
+    $ busctl … sftp mountAndWait          → b true
+    $ erawan phone list --json | …        → reachable True 192.168.4.35
+    $ grep "$ID" /proc/self/mountinfo     → 1 row: … fuse.sshfs kdeconnect@192.168.4.35:/ rw
+    $ pkexec sh -c "nft add table … && nft add rule inet erawan_step18 out ip daddr 192.168.4.35 reject"   → rc=0
+    $ ping -c1 192.168.4.35               → 1 packets transmitted, 0 received, +1 errors, 100% packet loss
+    $ grep "$ID" /proc/self/mountinfo     → 1 row (the kernel still listed the mount)
+    $ time erawan phone list
+    📶 KDE Connect phones (Wi-Fi, no developer options)
+      ✗ firewall     Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+                     Blocked by this host's firewall: a probe to 192.168.4.35 port 1716
+                     was rejected here (Operation not permitted).
+      Fix, on this computer:
+        Allow TCP and UDP 1714–1764 to and from 192.168.4.35 in its firewall.
+    real    0m33.623s
+    $ time erawan phone list              (the second call)
+      ○ unreachable  Pixel 8 Pro …  Paired, but not reachable now.
+      Fix, on the phone: Open KDE Connect, on the same Wi-Fi as this computer.
+      Still unreachable? This host's firewall must let TCP and UDP 1714–1764 through, both ways.
+    real    0m0.283s
+    $ erawan phone list --json | …        → unreachable False False False None None False   (0.277 s)
+    $ grep "$ID" /proc/self/mountinfo     → 0 rows ; the daemon's sftp object path no longer exists
+    $ pkexec nft delete table inet erawan_step18 → rc=0 ; tables named erawan_step18: 0
+    $ ping -c2 192.168.4.35               → 2 received, 0% packet loss
+    $ erawan phone list                   → ○ unreachable (KDE Connect had not yet reconnected)
+    ```
+
+    **PARTLY PASS.** The stale mount row was kept at first, and then the first call named the firewall with the right advice, so the fix for defect 2 of the first run of step 18 works on the real phone. The second call, after the daemon had dropped the mount row, took the plain `unreachable` path the plan predicts (no address, no probe). **Not met:** the first call took **33.6 s**, not the 10 s `DOCTOR_DEADLINE`. The cause is not known. A fake blocked `stat` stays under 5.2 s (see Design notes), so something else on the real path waited, or the process was slow to exit after printing. Next: repeat with timestamps on the output and a stack dump (`PYTHONFAULTHANDLER=1`, `SIGABRT` after 15 s) to see when the output appears, when the process exits, and what is blocked.
 
 **Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.
 
