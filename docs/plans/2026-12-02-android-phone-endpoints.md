@@ -1013,7 +1013,7 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
 
     **PASS.** The real Pixel's Quick Share reached Erawan; the file was filed with the announced size, and the SHA‑256 taken on receipt equals the phone's own `sha256sum` over adb. The agent's fake helper matched the real helper's output well enough for the offer and the file to be parsed. Two things this run did not show: the interactive PIN prompt (the receiver's terminal path), and the host firewall case, because the inbound port was reachable without a rule change.
 
-26. **RUN 2026‑12‑04: the large transfer now PASSES with the patched helper; a deliberate Wi‑Fi drop is still unshown (see below).** A dropped transfer ends cleanly and a resend files the rest: share a video of a few hundred MB, switch Wi‑Fi off on the phone during the transfer. Expected: "The phone stopped sending", the files that did arrive filed, the rest listed as not received, exit 4, no `.part` left in `.erawan-partial`. Then run the same command and share the video again.
+26. **RUN 2026‑12‑04: PASS. The large transfer arrives whole with the patched helper, a deliberate 80 s Wi‑Fi drop ends cleanly, and the resend files the file.** A dropped transfer ends cleanly and a resend files the rest: share a video of a few hundred MB, switch Wi‑Fi off on the phone during the transfer. Expected: "The phone stopped sending", the files that did arrive filed, the rest listed as not received, exit 4, no `.part` left in `.erawan-partial`. Then run the same command and share the video again.
 
     ```text
     $ erawan phone receive /run/media/will/worktrees/qs-drop --once; echo "exit=$?"
@@ -1082,6 +1082,46 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     ```
 
     **PASS** for what this step exists to protect: a video of a few hundred MB now arrives through `erawan phone receive` whole, in 5 min 9 s (about 2.6 MB/s), exit 0, with a SHA‑256 equal to the phone's own from step 29. **Still not shown:** the deliberate Wi‑Fi drop. "NOW" was sent at about 11:58; at 11:59:31 the phone still answered ping, the transfer then ran to its end at an unbroken pace (328 MB at 11:59:31, finished 12:02:44), and the owner's "back" reply arrived at 12:06, after it had finished. So no stall is visible: the drop either did not happen during the transfer or was too short to matter. The clean‑stop path (message, file listed as not received, nothing left in `.erawan-partial`) was observed on the real phone above, but caused by the keep‑alive timeout and not by a Wi‑Fi cut. A run that does cut the connection is still open.
+
+    **Deliberate Wi‑Fi drop, 2026‑12‑04 12:10 to 12:14** (job `qs-step26f`, patched helper, the Pixel on USB so adb switched Wi‑Fi off and on at known times, a timestamped `ping` log beside it). The transfer was cut at about 129 MB; the phone stayed off the network for 80 s (ping: `no answer yet` from 12:11:31, answered again at 12:12:51). About a minute after it came back, at 12:13:53, the helper gave up.
+
+    ```text
+    $ erawan phone receive /dev/shm/qs-drop --yes --once --max-bytes 2GiB --timeout 900 --job qs-step26f; echo "exit=$?"
+    📨 Offer from 192.168.4.35 · PIN 0170
+         <video>.mkv   815.4 MB
+    ⬇ Receiving 1 file, 815.4 MB, from 192.168.4.35…
+    ✗ The transfer failed: [Errno 104] Connection reset by peer
+      Not received: <video>.mkv
+    ✗ Received 0 files (0 B) in 1 transfer; 1 accepted file did not arrive.
+      Quick Share can't resume: run the same command again, then send the missing files from the phone:
+        erawan phone receive --job qs-step26f
+    exit=4
+    $ ls -A /dev/shm/qs-drop ; find /dev/shm/qs-drop/.erawan-partial -type f | wc -l   (before the resend)
+    0
+    ```
+
+    **PASS** for the drop: the receiver ended with exit 4, the message names the file and says Quick Share cannot resume, the rerun hint is printed, and nothing partial is left in staging. The wording is the socket's ("Connection reset by peer"), not "The phone stopped sending"; the step's expected text named the other case, where the phone hangs up first.
+
+    **Resend of the same job, 2026‑12‑04 14:53 to 14:59** (job `qs-step26f` again; a first receiver had waited 900 s with no offer and timed out, so a second was started with `--timeout 3000`). No Wi‑Fi cut.
+
+    ```text
+    $ erawan phone receive /dev/shm/qs-drop --yes --once --max-bytes 2GiB --timeout 3000 --job qs-step26f; echo "exit=$?"
+    📨 Offer from 192.168.4.35 · PIN 8449
+         <video>.mkv   815.4 MB
+    ⬇ Receiving 1 file, 815.4 MB, from 192.168.4.35…
+    (14:55:31  153 MB; 14:55:48  197 MB)
+    ✓ Transfer finished: 1 file filed into /dev/shm/qs-drop
+      <video>.mkv   815.4 MB  SHA-256 4ee27e…f54d
+    ✓ Received 1 file (815.4 MB) in 1 transfer.
+    exit=0
+    $ sha256sum /dev/shm/qs-drop/<video>.mkv   → 4ee27e8e27a01df271ed71a6c71a3cf943b53430085491de35b0ae32e664f54d   (815437060 bytes)
+    $ erawan backup status --job qs-step26f
+    📲 Quick Share receive job · Complete
+      Filed     1 file (777.7 MiB) · last run 1 file (777.7 MiB)
+    $ find /dev/shm/qs-drop -name '*.part' | wc -l  → 0
+    ```
+
+    **PASS** for the resend: the same job filed the whole file, exit 0, and the SHA‑256 equals the phone's own from step 29 and the earlier run. **Step 26 as a whole: PASS** (with the patched helper; with the installed helper the transfer fails after about 30 s, see the FAIL above).
 
 27. Offers outside the policy are declined before any byte arrives: share a link from Chrome (declined: not a file), then a video with a 1&nbsp;MiB byte cap (declined: over `--max-bytes`). The phone shows the transfer as declined, and DEST stays empty.
 
