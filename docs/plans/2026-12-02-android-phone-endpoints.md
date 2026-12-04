@@ -1,6 +1,6 @@
 # Plan: Android phones as Erawan endpoints
 
-**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14 to 18 need the Pixel on Wi‑Fi (and step 18 root) and are PENDING.
+**Status:** all four open questions answered by Will on 2026‑12‑02. Phases 0 and 1 are built (commits `66130c6`, `8044311`, `48c6fa0`, 2026‑12‑02). Verification steps 1 to 9 pass. **Phase 1b (`kdeconnect://` and the KDE Connect section of `erawan phone list`) built 2026‑12‑03:** steps 10 to 13 pass with a fake daemon and mount; steps 14 to 18 need the Pixel on Wi‑Fi (and step 18 root) and are PENDING. **Phase 1c (`erawan phone receive`, a Quick Share receiver) designed and built 2026‑12‑04** in its own plan, [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md): the licence gate chose quickshare-cli-py (MIT), run as a separately installed helper. Steps 19 to 23 use a fake helper; steps 24 to 27 need a phone on the same Wi‑Fi and are PENDING.
 **Prompted by:** on 2026‑12‑02, getting finished torrent downloads off a Pixel 8 Pro took an hour of trial and error. Erawan already does the hard part of that job: catalog, copy in batches, verify both ends and report progress. It just can't reach a phone. The full story of that session is in [torrent-tv's Flud HOWTO](https://github.com/wbniv/torrent-tv/blob/main/HOWTO-flud.md).
 
 ## What went wrong on 2026‑12‑02, and what Erawan would have done
@@ -76,7 +76,7 @@ Will, 2026‑12‑03: *"can we support the phone directly without cable (and wit
 - **Advertising:** `erawan phone receive --job JOB` announces a Quick Share target on the local network (mDNS), named for example "Erawan on HOST".
 - **Sending:** the person selects files on the phone, taps Share → Quick Share and picks Erawan. Erawan accepts only while the command is running, and shows the sender's PIN for confirmation.
 - **Filing:** received files land in `DEST/.erawan-partial/JOB` and move into place after checks. Those are the announced size, plus an optional include list or outside checksums such as torrent piece hashes. Quick Share's encrypted and authenticated channel rejects corruption in transit. Each file gets `copy` and `verify` events like any other job.
-- **Building it:** reuse an existing open‑source implementation of the protocol, such as [rquickshare](https://github.com/Martichou/rquickshare) (Rust, GPL‑3.0), as a helper process rather than reimplementing it. Phase 1 should confirm licence fit and LAN‑only operation.
+- **Building it:** reuse an existing open‑source implementation of the protocol, such as [rquickshare](https://github.com/Martichou/rquickshare) (Rust, GPL‑3.0), as a helper process rather than reimplementing it. Phase 1 should confirm licence fit and LAN‑only operation. **Done 2026‑12‑04:** ten candidates were compared from their repositories. rquickshare is a GUI app, so the helper is [quickshare-cli-py](https://github.com/adityatelange/quickshare-cli-py) (MIT, headless, mDNS and TCP on the LAN only, no Bluetooth), installed separately and run as a subprocess. The licence table, the receive‑job model and what the receipt hash proves are in [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md).
 - **Limits:** the phone starts every transfer, so there's no unattended, scheduled or resumed pull. The phone and the computer must share a network. A phone managed by the device coordinator is blocked here too: the computer's replies to it hit the coordinator's firewall.
 
 | Route | On the phone | Who starts it | Scheduled |
@@ -175,7 +175,7 @@ Each state maps to one line of advice in `erawan phone list`, shown in the mocku
 | 1 | `erawan backup run adb://SERIAL/PATH DEST` | copy and verify, with normal `status` / `watch` / `remaining` |
 | 1 | `erawan wizard` | new "Android phone" source choice that lists phones in `ready` state |
 | 1b | `kdeconnect://DEVICE/PATH` source, a KDE Connect section in `erawan phone list` | wireless copies for typical users through KDE Connect's SFTP mount, hashed after the copy (Will, 2026‑12‑03: no cable, typical users). **Built 2026‑12‑03.** |
-| 1c | `erawan phone receive --job JOB` | Quick Share receiver: wireless, no app, no developer mode, phone‑initiated. |
+| 1c | `erawan phone receive [DEST] [--job JOB]` | Quick Share receiver: wireless, no app, no developer mode, phone‑initiated. Files are staged, checked by exact size and a SHA‑256 taken on receipt (optionally `--expect-sha256`), and filed without overwriting. **Built 2026‑12‑04.** |
 | 2 | `--include-from FILE`, `--select camera`, `--select quiet:MIN`, `--no-partial-guard` | generic guards, plus an include list written by any outside tool |
 | 3 | `--delete-source-after-verify` for `adb://` | delete each verified file on the phone. Any app that tracks those files (a torrent client, a gallery) is the person's to tidy up. |
 | 4 | `adb://` as `--dest` | push media to a phone, verified on the phone. **A real need, lower priority** (Will, 2026‑12‑02). |
@@ -207,6 +207,8 @@ Every phase updates the docs in the same commit as its code. Phase 1 is not done
 | Phase 0 | ~~A *Phone over SSH (Termux)* subsection in the user guide, showing the existing `ssh://` route. It ships before phase 1, since it is docs only.~~ Done in `66130c6`; the subsection uses an rclone SFTP source, because `ssh://` is a destination only. |
 
 | Phase 1b (`kdeconnect://`) | Built 2026‑12‑03, in the same commit as the code: **README** (source list, a Wi‑Fi phone node in "How it works", a Requirements line); **user guide** (*Phone over Wi‑Fi (KDE Connect)* rewritten around `kdeconnect://`: setup, what Erawan does over D‑Bus, drops and remounts, what the hash proves and doesn't, the `phone list` states and the firewall probe, and the mounted‑folder route kept for GSConnect); **technical spec** (new *KDE Connect phone endpoints* section: grammar, the D‑Bus names read from kdeconnectd 25.12, binding, mount liveness, copy and verification, the probe); **man page** (`--source` grammar and paragraph, the `phone list` section, `ERAWAN_BUSCTL`, an example, `phone-verified.json`); **`--help`** of `backup run`, `backup plan` and `phone list`. |
+
+| Phase 1c (`erawan phone receive`) | In the same commit as the command: **README** (a "no app" route in the source list and Requirements: the separately installed `quickshare` helper); **user guide** (*Phone without an app (Quick Share)*: install the helper, the phone‑side steps, PIN, what's checked and what isn't, drops, exit codes); **technical spec** (*Quick Share receive jobs*: adapter, the helper's lines, the job files, policy, reconciliation, the receipt hash); **man page** (`phone receive` section, `ERAWAN_QUICKSHARE`, an example, the job files); **`--help`** of `erawan` and `erawan phone receive`. |
 
 Later phases add their own rows: `--include-from` and the guards (phase 2), source deletion (3), phone destinations (4), and MTP and Wi‑Fi (5). The landing page on indri.studio changes only once phones are released, and as a separate item.
 
@@ -569,3 +571,73 @@ Built 2026‑12‑03. The endpoint is `bin/kdeconnect_endpoint.py` (grammar, D�
     ```
 
 **Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.
+
+## Verification (phase 1c: `erawan phone receive`)
+
+Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-quickshare-receiver.md). The adapter is `bin/quickshare_helper.py`, the job `bin/phone_receive.py`. Tests use `tests/fixtures/fake_quickshare.py`, which prints the helper's lines as read from quickshare-cli-py `891c73b` and writes files the way it does.
+
+19. The receive tests pass with the fake helper only, and the phone tests stay green.
+
+    ```text
+    $ python3 -m pytest -q tests/test_phone_receive.py
+    $ python3 -m pytest -q tests/test_kdeconnect_endpoint.py tests/test_adb_endpoint.py
+    $ python3 -m pytest -q tests
+    ```
+
+20. With no helper, `erawan phone receive` prints the install hint, exits 2 and creates no job state.
+
+    ```text
+    $ ERAWAN_QUICKSHARE= XDG_STATE_HOME=~/tmp/qs-state bin/erawan phone receive /run/media/will/worktrees/qs-dest; echo "exit=$?"
+    $ ls ~/tmp/qs-state/erawan 2>&1 | head -1
+    ```
+
+21. `--help` names the command, the helper and `ERAWAN_QUICKSHARE`.
+
+    ```text
+    $ bin/erawan --help | grep 'phone receive'
+    $ bin/erawan phone receive --help | grep -n 'quickshare\|ERAWAN_QUICKSHARE\|--expect-sha256'
+    ```
+
+22. A whole session through `bin/erawan` with the fake helper: one accepted transfer of two files, one offer declined for a path name, then `--once` ends it; `backup status` reads the job.
+
+    ```text
+    $ ERAWAN_QUICKSHARE=tests/fixtures/fake_quickshare.py FAKE_QUICKSHARE_SCENARIO=… bin/erawan phone receive DEST --dest-mount … --state-dir … --yes --once; echo "exit=$?"
+    $ bin/erawan backup status --state-dir …
+    ```
+
+23. Every phase 1c doc row is done: `grep -c 'phone receive' README.md docs/user-guide.md docs/technical-spec.md man/man1/erawan.1`, and the README, user guide and both plans render with no warnings.
+
+24. **PENDING (needs network access to install; no phone).** Install the helper at the tested commit for this user only, and check Erawan accepts it.
+
+    ```text
+    $ uv tool install git+https://github.com/adityatelange/quickshare-cli-py@891c73b88720587470cec602bfe5a9cc321ef25a
+    $ quickshare receive --help | grep -c -- '--output-dir\|--yes\|--debug'
+    3
+    $ erawan phone receive --help >/dev/null && echo ok
+    ```
+
+25. **PENDING (phone on the same Wi‑Fi as this computer; Quick Share visibility "Everyone" for 10 minutes).** Receive one photo and compare the SHA‑256 taken on receipt with the phone's own, over USB when the phone has USB debugging (otherwise skip the `adb` line). If no offer reaches Erawan, check the host firewall lets inbound TCP to the port printed on the "listening on" line, and that `phone list` doesn't mark the phone as coordinator‑managed.
+
+    ```text
+    $ erawan phone receive /run/media/will/worktrees/qs-photo --once; echo "exit=$?"
+      (on the phone: Photos → one photo → Share → Quick Share → "Erawan on HOST"; compare PIN; answer y)
+    $ sha256sum /run/media/will/worktrees/qs-photo/*.jpg
+    $ adb -d shell sha256sum /storage/emulated/0/DCIM/Camera/PXL_….jpg
+    $ python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' ~/.local/state/erawan/receive-to-qs-photo-*/received.json
+    ```
+
+26. **PENDING (phone on Wi‑Fi).** A dropped transfer ends cleanly and a resend files the rest: share a video of a few hundred MB, switch Wi‑Fi off on the phone during the transfer. Expected: "The phone stopped sending", the files that did arrive filed, the rest listed as not received, exit 4, no `.part` left in `.erawan-partial`. Then run the same command and share the video again.
+
+    ```text
+    $ erawan phone receive /run/media/will/worktrees/qs-drop --once; echo "exit=$?"
+    $ /usr/bin/find /run/media/will/worktrees/qs-drop/.erawan-partial -type f | wc -l
+    0
+    $ erawan phone receive /run/media/will/worktrees/qs-drop --once; echo "rerun-exit=$?"
+    ```
+
+27. **PENDING (phone on Wi‑Fi).** Offers outside the policy are declined before any byte arrives: share a link from Chrome (declined: not a file), then a video with a 1&nbsp;MiB byte cap (declined: over `--max-bytes`). The phone shows the transfer as declined, and DEST stays empty.
+
+    ```text
+    $ erawan phone receive /run/media/will/worktrees/qs-declined --max-bytes 1MiB; echo "exit=$?"
+    $ ls -A /run/media/will/worktrees/qs-declined
+    ```
