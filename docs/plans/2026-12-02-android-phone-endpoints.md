@@ -779,6 +779,28 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
 
     **PARTLY PASS.** The stale mount row was kept at first, and then the first call named the firewall with the right advice, so the fix for defect 2 of the first run of step 18 works on the real phone. The second call, after the daemon had dropped the mount row, took the plain `unreachable` path the plan predicts (no address, no probe). **Not met:** the first call took **33.6 s**, not the 10 s `DOCTOR_DEADLINE`. The cause is not known. A fake blocked `stat` stays under 5.2 s (see Design notes), so something else on the real path waited, or the process was slow to exit after printing. Next: repeat with timestamps on the output and a stack dump (`PYTHONFAULTHANDLER=1`, `SIGABRT` after 15 s) to see when the output appears, when the process exits, and what is blocked.
 
+    **Second cycle, 2026‑12‑04 11:05 to 11:07, with timestamps** (a wrapper prints each output line with its elapsed time and the exit time, with `PYTHONFAULTHANDLER=1` and a `SIGABRT` at 20 s if the process is still running). The phone was first reconnected by `busctl … daemon forceOnNetworkChange` (the daemon had listed it `unreachable` for minutes although it was on Wi‑Fi and the phone's TCP 1716 was open), then mounted, then the same reject rule was added. Raw output:
+
+    ```text
+    === run 0 (rule just added; the kernel still answered the stat from its attribute cache)
+    [  0.15s] ● reachable    Pixel 8 Pro …  mounted at /run/user/1000/3c0ced8d48eb48be817773b3034137a7
+    [  0.22s] exit=0
+    === run 1 at 11:05:36  (mountinfo rows: 1)
+    [  5.18s] 📱 Android phones on USB … 📶 KDE Connect phones …
+    [  5.18s]   ✗ firewall     Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+    [  5.18s]                  Blocked by this host's firewall: a probe to 192.168.4.35 port 1716
+    [  5.18s]                  was rejected here (Operation not permitted).
+    [  5.18s]   Fix, on this computer: Allow TCP and UDP 1714–1764 to and from 192.168.4.35 in its firewall.
+    [ 20.00s] still running at 20 s: SIGABRT for a stack dump        (no stack dump appeared)
+    [ 38.22s] exit=None                                              (killed at 35 s; the process was gone by 38 s)
+    === run 2 at 11:06:20 (mountinfo rows: 0)  → [0.20s] ○ unreachable … plain advice, [0.28s] exit=0
+    === run 3 at 11:06:26 (mountinfo rows: 0)  → [0.23s] ○ unreachable … plain advice, [0.27s] exit=0
+    ```
+
+    **What this shows.** The doctor itself now meets its bound: the output, with the firewall named, appears at **5.18 s** (the 5 s `STAT_TIMEOUT` plus the probe). But the process **stays alive for about 33 to 38 s**, and `SIGABRT` did not end it: `time erawan phone list` still reports 33 s. The most likely cause is the abandoned stat thread (`_is_dir_within`): a daemon thread in the kernel's wait on the dead sshfs keeps the whole process from exiting until sshfs gives up (ssh keepalives, about 30 s). A stack dump would prove it and none could be taken, because the process did not react to the signal either. The repeat runs 2 and 3 are fast because by then the kernel had dropped the mount row.
+
+    **FAIL for the time bound as the user sees it** (the command returns only after about 35 s), **PASS for the firewall naming.** A fix that avoids a stuck thread in this process is needed: stat the mount in a separate child process that is abandoned, not waited for, so the CLI can exit at once. Logged as a TODO item.
+
 **Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.
 
 ## Verification (phase 1c: `erawan phone receive`)
