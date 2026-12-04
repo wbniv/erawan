@@ -822,6 +822,8 @@ $ erawan backup run 'kdeconnect://…/Documents' /dev/shm/erawan-kde-dest --stat
 
     **FAIL for the time bound as the user sees it** (the command returns only after about 35 s), **PASS for the firewall naming.** A fix that avoids a stuck thread in this process is needed: stat the mount in a separate child process that is abandoned, not waited for, so the CLI can exit at once. Logged as a TODO item.
 
+    **Fixed in `0bb0256`:** the cause is proven with a real FUSE mount that holds requests the way the dead sshfs did (*Why the process lingered*, under Design notes). The stat now runs in a child process that is killed and abandoned on timeout; against a 30&nbsp;s stall `phone list` exited at 6.36&nbsp;s instead of 31.32&nbsp;s. The rerun on the Pixel is step 30.
+
 **Coordinator.** The hands‑off rule and `--allow-managed` stay `adb://`‑only. A phone can be both coordinator‑managed and paired with KDE Connect (the Pixel is), but KDE Connect doesn't use the adb connection the coordinator owns, and from coordinator 0.1.314 the coordinator blocks only adb's ports. KDE Connect ids and adb serials also differ, so a match would need a new mapping. No follow‑up is needed unless the coordinator's firewall widens again, in which case step 18's `firewall` state is the signal.
 
 ## Verification (phase 1c: `erawan phone receive`)
