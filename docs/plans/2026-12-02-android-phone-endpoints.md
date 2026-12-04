@@ -1226,7 +1226,7 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     $ ERAWAN_QUICKSHARE=$S/qs-patched-venv/bin/quickshare erawan phone receive /dev/shm/qs-drop --yes --once --max-bytes 2GiB --timeout 900 --job qs-step29; echo "exit=$?"
     ```
 
-30. **PENDING (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 28 again, with the stat moved into an abandoned child process (*Bounded stat* and *Why the process lingered*, under Design notes). Numbered after step 29 so every number stays. The wrapper is [`timed_list.py`](2026-12-02-android-phone-endpoints/timed_list.py), kept beside this plan (the copy used in step 28 lived in a scratch folder). It prints each line of `erawan phone list` with its elapsed time, then the exit time. Expected, on every run while the kernel still lists the phone's mount row: the firewall is named (`✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`) at about 5&nbsp;s, and the `exit=0` line follows within a second or two. There is no "still running at 20 s" line. Once the row has gone, the plain `unreachable` advice is expected, as in step 28's runs 2 and 3: record which runs still had the row.
+30. **RUN 2026‑12‑04: PASS (Pixel on the same Wi‑Fi, KDE Connect paired, VPN off; root through `pkexec`).** Step 28 again, with the stat moved into an abandoned child process (*Bounded stat* and *Why the process lingered*, under Design notes). Numbered after step 29 so every number stays. The wrapper is [`timed_list.py`](2026-12-02-android-phone-endpoints/timed_list.py), kept beside this plan (the copy used in step 28 lived in a scratch folder). It prints each line of `erawan phone list` with its elapsed time, then the exit time. Expected, on every run while the kernel still lists the phone's mount row: the firewall is named (`✗ firewall … Allow TCP and UDP 1714–1764 to and from 192.168.4.35`) at about 5&nbsp;s, and the `exit=0` line follows within a second or two. There is no "still running at 20 s" line. Once the row has gone, the plain `unreachable` advice is expected, as in step 28's runs 2 and 3: record which runs still had the row.
 
     ```text
     $ ID=3c0ced8d48eb48be817773b3034137a7; PHONE=192.168.4.35
@@ -1243,3 +1243,22 @@ Design and licence gate: [2026‑12‑04‑quickshare‑receiver.md](2026-12-04-
     ```
 
     Leave a few seconds between the three runs. `grep -c` prints the number of mount rows for the phone before each run, so each result can be read against it.
+
+    **Run 2026‑12‑04 16:59** (the phone mounted with `mountAndWait`, KDE Connect connected, the reject rule added with `pkexec`, three runs about 10 s apart; `ulimit -c 0`). The mount row was still listed on all three runs.
+
+    ```text
+    === run 1  rows=1  16:59:31
+    [  5.16s] 📶 KDE Connect phones (Wi-Fi, no developer options)
+    [  5.16s]   ✗ firewall     Pixel 8 Pro  3c0ced8d48eb48be817773b3034137a7
+    [  5.16s]                  Blocked by this host's firewall: a probe to 192.168.4.35 port 1716
+    [  5.16s]                  was rejected here (Operation not permitted).
+    [  5.16s]   Fix, on this computer:
+    [  5.16s]     Allow TCP and UDP 1714–1764 to and from 192.168.4.35 in its firewall.
+    [  5.18s] exit=0
+    === run 2  rows=1  16:59:41      …firewall named at 5.13 s, exit=0 at 5.19 s
+    === run 3  rows=1  16:59:50      …firewall named at 5.13 s, exit=0 at 5.18 s
+    $ pkexec nft delete table inet erawan_step18   → no output
+    $ ping -c2 192.168.4.35 → 2 received ; bash -c 'echo > /dev/tcp/192.168.4.35/1716' → open
+    ```
+
+    **PASS:** on every run the firewall is named at about 5.1 s and the process exits within 0.07 s after, with no "still running at 20 s" line. Step 28's lingering of about 35 s is gone. Afterwards the daemon listed the phone as `unreachable` although ping and TCP 1716 worked; `kdeconnect-cli --refresh` made it `reachable` again within three polls of `erawan phone list --json` (about 30 s), which also confirms `--refresh` is the user‑facing form of the nudge. (A second `pkexec nft list tables` waited on a second password prompt and was skipped: the rule's removal was shown by the ping and the TCP check instead.)
