@@ -1,14 +1,14 @@
 # Google Drive as a backup destination
 
-**Status:** implemented; offline verification passed (2026‑11‑13). Destination live measurements await explicit test-account opt-in and OAuth consent.
+**Status:** implemented and verified offline and live on 2026-11-13–14, including the runner, revision-quota measurement and wizard. Daily-limit handling is covered offline and by rclone source inspection; independent-client access isolation and shared-drive destinations remain unmeasured.
 
 **Depends on:** [Google Drive as a backup source](2026-11-12-google-drive-source.md), which is implemented, merged, and verified with the real-account client-reuse check. This plan reuses that plan's `drive_folder_id` helper, its Drive entries in `IDENTITY_KEYS`, and its `erawan drive configure` command. The source measurements already established how folder IDs must be read.
 
-## Context
+## Original gap analysis — 2026-11-12
 
-Erawan already accepts any configured rclone remote as a destination, and rclone's `drive` backend can write. So `erawan backup run /data/photos gdrive:photos-2026` passes [`destination_error`](../../bin/locations.py) today and would start copying. That route was built for SFTP, SMB, WebDAV and FTP and has never been run against Drive. Reading the code shows eight gaps:
+Before this implementation, Erawan already accepted any configured rclone remote as a destination, and rclone's `drive` backend can write. At that point, `erawan backup run /data/photos gdrive:photos-2026` passed [`destination_error`](../../bin/locations.py) and would start copying. That route had been built for SFTP, SMB, WebDAV and FTP and had not been run against Drive. The original code audit identified eight gaps:
 
-| # | Drive behaviour | What Erawan does today | Evidence |
+| # | Drive behaviour | Before implementation | Evidence |
 |---|---|---|---|
 | D‑1 | A remote name does not say which account or folder it writes to. | The saved destination identity for a Drive remote is only `{"type": "drive"}`. A resumed job would copy, prune and verify against whatever account the remote now signs in to. | [`backup.py:1179`](../../bin/backup.py) |
 | D‑2 | One folder can hold several files with the same name. An upload retried after an unclear failure can create one. | Nothing looks for them. rclone then copies, deletes and checks an arbitrary one of the copies. | no duplicate check in [`backup.py`](../../bin/backup.py) |
@@ -19,7 +19,7 @@ Erawan already accepts any configured rclone remote as a destination, and rclone
 | D‑7 | Drive stores an MD5 for every file. | `--verify-mode auto` picks `content` for every non-S3 remote, so the whole backup is downloaded again to verify it. | [`backup.py:1775`](../../bin/backup.py) |
 | D‑8 | Drive limits how fast files can be created. | Every remote destination defaults to 16 transfers and 32 checkers. | [`backup.py:382`](../../bin/backup.py) |
 
-A read-only test remote is configured. Source measurements are complete; write-side behavior still needs the opt-in disposable fixture. Phase 0 measures them first, and D‑3 cannot be fully measured at all (see below).
+At the original planning date, a read-only test remote was configured and source measurements were complete. The write-side fixture subsequently ran as recorded below; D‑3 was not triggered live with the small fixture.
 
 The outcome wanted: a person can back up to a dedicated Drive folder with a token that reaches only that backup, see before starting whether it fits, and have the job wait and resume across Google's daily limit without resending finished files.
 
@@ -40,7 +40,8 @@ Drive-specific destination behaviour lives in one new module, `bin/drive_dest.py
 - [x] Persist upload backoff in `drive-upload-limit.json`; restarting preserves the deadline. Save confirmed attribute-copy events on an upload-limit stop as on a run-window stop.
 - [x] Estimate remaining storage by subtracting matching local/Docker sizes and MD5s. Remote-source estimates stay conservative. Unknown quota is allowed; a failed quota query is not treated as unknown.
 - [x] Run write-side measurements on an explicitly approved disposable account/folder. Run on 2026‑11‑13 against Will's own account with an app-files (`drive.file`) remote, at his choice; results are under **Verification**. The new isolated write suite is `tests/test_drive_dest_live.py`; existing source measurements remain in `tests/test_drive_live.py`.
-- [ ] Confirm W‑1 isolation with a separate client/app authorization and W‑9 revision quota effects. Neither can be inferred from a successful upload. Partly done 2026‑11‑13: the app-files remote lists none of the account's existing files, including a folder another application created (verification step 4). W‑9 was measured on 2026‑11‑14 (step 5). Isolation between two remotes that share one client is still unmeasured.
+- [x] Measure W‑9 revision quota effects: direct API measurement on 2026-11-14 is recorded in step 5, with limits on what the snapshot establishes.
+- [ ] Confirm W‑1 isolation with a separate client/app authorization. The app-files remote listed none of the account's existing files on 2026-11-13 (step 4), but this does not prove isolation between independently authorized clients. Remotes sharing one client are not separate application boundaries.
 
 Live verification ran on 2026‑11‑13 (steps 3 to 12 and 14 under **Verification**). W‑9 (revision quota) was measured by hand on 2026‑11‑14; see step 5. The wizard step passed on 2026‑11‑14. Existing mockups and diagrams remain the interface contract; the corrections above supersede their obsolete `--stat` and remote-isolation assumptions.
 
@@ -437,7 +438,7 @@ PASS — offline tests include actual local-rclone transfer and checksum verific
       --exclude-file /home/will/drive-dest-wizard.exclude
     ```
 
-    **PASS** (2026‑11‑14), transcribed from Will's screenshot of his own run. The commands name the same source and destination as steps 6 and 7; they differ in the `--source`/`--dest` form, the wizard's own job name and `--exclude-file`, and the run command leaves out `--accept-fidelity-loss`, as the wizard explains above it. The printed `plan` command was then run and exited 0 with the same Drive lines as step 6. It first failed with `Several jobs use this source and destination; pass --job NAME`, because the two job states left by steps 7 and 14 named the same pair; they were removed. The printed preview carries no `--job`, so it fails whenever an earlier job shares its source and destination; that is tracked in `TODO.md`.
+    **PASS** (2026‑11‑14), transcribed from Will's screenshot of his own run. The commands name the same source and destination as steps 6 and 7; they differ in the `--source`/`--dest` form, the wizard's own job name and `--exclude-file`, and the run command leaves out `--accept-fidelity-loss`, as the wizard explains above it. The printed `plan` command was then run and exited 0 with the same Drive lines as step 6. It first failed with `Several jobs use this source and destination; pass --job NAME`, because the two job states left by steps 7 and 14 named the same pair; they were removed. The recorded preview carried no `--job`, so it failed whenever an earlier job shared its source and destination; that defect was fixed on 2026-11-14 by carrying the job selector in the preview (see the completed wizard-plan-preview entry in `TODO.md`).
 14. Remove the fixture folder permanently: `rclone purge --drive-use-trash=false erawan-test-drive-dest:erawan-dest-check`, then `rclone lsf --drive-trashed-only -R erawan-test-drive-dest: | wc -l` prints 0.
 
 

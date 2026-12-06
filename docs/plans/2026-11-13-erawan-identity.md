@@ -12,7 +12,7 @@ The landing page ([plan](2026-11-12-erawan-landing-page.md)) launched with plain
 
 The name carries a ready-made image: Erawan is the three-headed elephant of Thai and Hindu myth. The product also has three jobs, taken from the [Quick Start](../quick-start.md): **watch** a backup copy and verify it, **bring selected folders together**, and **find repeated files**. Three heads and three jobs line up, which gives the mascot a reason to exist beyond decoration.
 
-Today's facts: the live page selector offers **13 options, which are 12 patterns plus "None"** (P13 Corner traces, P15, P16, P18, P19, P22, P24, P28, P29, P30, P38, P40); P13 is the default. No logo, icon or mascot file exists in this repository.
+Design snapshot (2026-11-13): the live page selector offers **13 options, which are 12 patterns plus "None"** (P13 Corner traces, P15, P16, P18, P19, P22, P24, P28, P29, P30, P38, P40); P13 is the default. Candidate marks and mascot sketches are included below; no official logo, icon or mascot has been selected or integrated.
 
 ## Approach
 
@@ -105,4 +105,4 @@ Step 1: PASS. The sheet rendered at 1440 px wide; the Mermaid diagrams above are
 
 - Which mark, mascot and background. Will's call.
 - Whether the mascot appears on the landing page at all. The landing-page plan says no unapproved mascot may appear.
-- Whether the repository's MIT licence is meant to cover the artwork once it is public. The copyright is ours either way (Will, 2026‑11‑13: "artwork is our copyright"), so this is only a choice of terms, not of ownership.
+- Whether the repository's MIT licence is meant to cover the candidate artwork and final assets. The repository is now public; artwork terms remain a separate choice. The copyright is ours either way (Will, 2026‑11‑13: "artwork is our copyright"), so this is only a choice of terms, not of ownership.

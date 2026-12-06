@@ -1,7 +1,7 @@
 # Plan: `--allow-root-dest`, an opt‑in for local destinations on the system disk
 
-**Status:** designed and built 2026‑12‑04 (`dcc1e00`, `6c02b4c`, `0e8a748`). Verification steps 1 to 9 pass on this machine, a real one‑partition laptop; step 10 needs a real phone and is **PENDING**.
-**TODO item:** "`--allow-root-dest`: let a local job write to the root filesystem when asked" (T4).
+**Status:** designed and built 2026‑12‑04 (`dcc1e00`, `6c02b4c`, `0e8a748`). All ten verification steps passed on 2026-12-04, including the real Pixel transfer in step 10 on this one-partition laptop.
+**Completed TODO item:** "`--allow-root-dest`: let a local job write to the root filesystem when asked" (T4).
 **Prompted by:** Will, 2026‑12‑04, choosing option C of the Quick Share receiver's open point ([receiver plan §4](2026-12-04-quickshare-receiver.md#4-open-points)): an explicit opt‑in flag, off by default, for `backup run` and `phone receive`.
 
 ## 1. The problem

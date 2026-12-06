@@ -1,7 +1,7 @@
 ---
 title: "Erawan v5: simulations that look like the actual program"
 date: 2026-11-14
-status: Implemented and deployed at indri.studio/apps/erawan/ as v0.1.301; live browser checks passed
+status: Implemented and deployed at indri.studio/apps/erawan/ as v0.1.301; live browser checks passed; superseded on the live page by v6
 ---
 
 # Erawan v5: show the program people will actually use

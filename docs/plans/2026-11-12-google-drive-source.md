@@ -642,7 +642,34 @@ flowchart TD
 
 9. Leave a new client's consent screen in **Testing** and check that the remote needs a new sign-in after 7 days.
 
-    **NOT RUN.** The caution rests on rclone's guide ("any grants will expire after a week"); a week-long live check is not practical here. The client used in step 8 was published (**In production**) on 2026‑11‑13, so it does not exercise this case.
+    **CLOSED — not required for the current setup (2026-12-06).** This was an optional check of Google’s Testing-mode policy, not an observed Erawan defect. The client used in step 8 is recorded as published (**In production**) on 2026-11-13, and both configured Drive remotes use that same client. Both existing refresh grants succeeded when checked directly on 2026-12-06. No authentication repair or new seven-day wait is needed for these working grants.
+
+    Google’s [refresh-token expiration documentation](https://developers.google.com/identity/protocols/oauth2#expiration) confirms the seven-day rule for external clients left in Testing with Drive scopes. Keep that warning in the user guide. **Testing-mode expiry itself was not observed and is not marked PASS.** Reopen this optional experiment only if a real Testing-mode deployment needs it or an expiry/reconnect defect is reported.
+
+### Existing-grant verification — 2026-12-06
+
+Checked the saved grants through a direct HTTPS refresh-token request to `oauth2.googleapis.com/token`, without browser authorization or reconnecting. Client secrets and token values stayed in memory and were not printed. Both remotes were confirmed to share the same own client; its recorded publishing status is Production. The cloud publishing status was not independently rechecked in this run.
+
+```text
+Checked at UTC: 2026-12-06T16:26:50.990955+00:00
+remote: gdrive-backup
+stored access-token expiry: 2026-11-14T10:08:55.501092527+07:00
+refresh response: HTTP 200; access token returned; expires_in=3599
+scope: https://www.googleapis.com/auth/drive.file
+
+remote: erawan-test-drive
+stored access-token expiry: 2026-12-06T21:21:30.711928419+07:00
+refresh response: HTTP 200; access token returned; expires_in=3599
+scope: https://www.googleapis.com/auth/drive.readonly
+
+No Drive file requests, browser sign-in, consent changes or rclone config writes.
+```
+
+**PASS for current grant validity.** The stored access-token expiry is not a refresh-token issuance timestamp, and these results do not establish Testing-mode expiry. Elapsed calendar time was not a reason to postpone checking the existing grants. There is no observed authentication defect to fix; the stale mandatory verification TODO is closed with this scope explicit.
+
+Reviewed the user guide’s Google Drive setup and reconnect instructions: the Testing-mode warning remains correct and is retained. No application code, credentials or user-facing behavior changed.
+
+Closure checks: `python3 -m pytest -q tests -x --tb=short -o faulthandler_timeout=60` — **651 passed, 17 skipped, 188 subtests passed** in 614.53 seconds (exit 0; live opt-ins unset). CLI help smoke checks passed for `erawan`, `drive configure`, `backup run` and `backup plan`; `git diff --check` passed.
 
 ## Drive roots in compare, duplicates and consolidate (2026‑12‑06)
 

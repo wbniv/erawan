@@ -1,7 +1,7 @@
 ---
 title: "Erawan v4: animated situation simulations"
 date: 2026-11-12
-status: Implemented and live at indri.studio/apps/erawan/ (v0.1.291), replacing v2; fictional files and compressed time
+status: Implemented and live at indri.studio/apps/erawan/ (v0.1.291), replacing v2; fictional files and compressed time; superseded on the live page by v6
 ---
 
 # Erawan v4 · see each situation unfold

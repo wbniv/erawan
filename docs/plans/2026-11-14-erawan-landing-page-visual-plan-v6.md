@@ -6,9 +6,9 @@ status: Implemented and deployed; high-fidelity mockups included
 
 # Erawan v6 · fit the demo on screen and let it play
 
-The current player makes visitors scroll through situation selectors, file cards, repeated command boxes, and playback controls before they can see Erawan. The terminal frame also inherits a fixed 140 × 38 cell grid, even when its current screen uses much less of that space. V6 puts the input and command into a compact header, trims only empty terminal margins, and cycles through every demo in each workflow while that workflow is on screen.
+Before v6, the player made visitors scroll through situation selectors, file cards, repeated command boxes, and playback controls before they can see Erawan. The terminal frame also inherited a fixed 140 × 38 cell grid, even when its current screen uses much less of that space. V6 puts the input and command into a compact header, trims only empty terminal margins, and cycles through every demo in each workflow while that workflow is on screen.
 
-[V5 plan and capture implementation](2026-11-14-erawan-landing-page-visual-plan-v5.md) · [V5 player](https://indri.studio/apps/erawan/)
+[V5 plan and capture implementation](2026-11-14-erawan-landing-page-visual-plan-v5.md) · [Live page](https://indri.studio/apps/erawan/)
 
 ## Wide layout · 1440 px
 

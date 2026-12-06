@@ -41,7 +41,7 @@ s
 2 passed, 1 skipped in 209.64s (0:03:29)
 ```
 
-**Two cases passed; one skipped its revision-quota assertion.** Upload, listing, overwrite, MD5 check, move, trash, folder recreation, and duplicate cleanup passed. The sibling `--backup-dir` assertions passed before the revision-quota observation was skipped: rclone returned no `quotaBytesUsed`. Revision storage usage therefore remains unmeasured.
+**Two cases passed; one skipped its revision-quota assertion.** Upload, listing, overwrite, MD5 check, move, trash, folder recreation, and duplicate cleanup passed. The sibling `--backup-dir` assertions passed before the revision-quota observation was skipped: rclone returned no `quotaBytesUsed`. Revision storage usage was unmeasured in this run; a direct API measurement followed on 2026-11-14 (implementation plan, verification step 5).
 
 This backend run used the staged-move duplicate fixture correction already present in Will's checkout. That pre-existing edit was preserved. The new runner test contains its own staged-move setup and does not depend on that edit: it uploads to separate staging folders, then moves the files to the same destination name with `--no-check-dest`.
 
@@ -58,9 +58,10 @@ Read-only destination refusal: PASS (exit 2, no destination listing or writes)
 
 ## Remaining limits
 
-- [ ] W‑9: revision quota usage is still unknown because the rclone query omits that field.
+- [x] W‑9: the rclone assertion was skipped in this run, but a direct API measurement on 2026-11-14 recorded two revisions with only the current file size charged in `quotaBytesUsed`. See the [plan, verification step 5](../plans/2026-11-12-google-drive-destination.md); long-term charging was not observed.
 - [ ] W‑10: the daily upload limit was not triggered; its retry behavior remains covered by offline simulation and rclone source inspection.
-- [ ] The interactive wizard and access isolation between Google applications were not tested in this run.
+- [x] The interactive wizard was not tested in this run; it passed separately on 2026-11-14, as recorded in plan step 13.
+- [ ] Access isolation between independently authorized Google applications remains unmeasured.
 
 ## Offline regression
 

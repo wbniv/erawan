@@ -6,7 +6,9 @@ status: Superseded on the live page by the v2 plan on 12 November 2026 (indri.st
 
 # Erawan landing page
 
-Build a compact HTML landing page that introduces Erawan through recognizable jobs: back up a server, gather a scattered archive, and find repeated files. Show the colourful gradient interface immediately, then give all three workflows substantial examples and their own visuals. Lead visitors to the appropriate Quick Start section. This plan covers design and local mockups; implementation, hosting, and publication remain subsequent work.
+**Current status (2026-12-07):** the page is published on indri.studio, with the v6 demos. The 2026-12-05 update put Backup connectivity second, Start in the wizard third, and examples below both; the two-page A4 was updated too. The repository has been public under MIT since 2026-12-05. The sections below record the original v1 design and launch decisions, not outstanding implementation work.
+
+Build a compact HTML landing page that introduces Erawan through recognizable jobs: back up a server, gather a scattered archive, and find repeated files. Show the colourful gradient interface immediately, then give all three workflows substantial examples and their own visuals. Lead visitors to the appropriate Quick Start section. This original plan covered design and local mockups; implementation, hosting and publication subsequently shipped.
 
 ## Accepted design review — 12 November 2026
 
@@ -160,9 +162,9 @@ Prefer a small static page: HTML, CSS, local SVG/PNG assets, and only enough Jav
 
 ![Delivery flow from repository inputs through static output and review to the selected host, followed by public launch checks and project listings.](2026-11-12-erawan-landing-page/delivery-flow.svg)
 
-The repository is currently private. Making it public is a separate TODO item and a release dependency for unrestricted source links. GitHub Actions previously could not start because of an account billing/spending-limit message; verify the current account state before choosing a deployment workflow. Do not assume that fixing that message is the only Pages requirement, or that Pages is already enabled.
+The repository was private at the initial launch and became public under MIT on 2026-12-05. Source links now work without repository membership. GitHub Actions previously could not start because of an account billing/spending-limit message; verify the current account state before choosing a deployment workflow. Do not assume that fixing that message is the only Pages requirement, or that Pages is already enabled.
 
-Build and review locally first. For public launch, review the intended public tree, publish the source as separately authorized, verify the landing-page host, update the one-sheet’s status, and then add Erawan listings to indri.studio and biohack.net using the final public URL. The indri.studio publication was authorized by Will on 12 November 2026 and shipped as indri.studio `v0.1.287`; the source repository stays private until its own release review, and a biohack.net listing remains future work. `scripts/sync-erawan-docs.sh` in the indri.studio repository re-snapshots the Quick Start, interface excerpts and A4 overview from this repository.
+Build and review locally first. For public launch, review the intended public tree, publish the source as separately authorized, verify the landing-page host, update the one-sheet’s status, and then add Erawan listings to indri.studio and biohack.net using the final public URL. The indri.studio publication was authorized by Will on 12 November 2026 and shipped as indri.studio `v0.1.287`; the source repository became public on 2026-12-05, and a biohack.net listing remains future work. `scripts/sync-erawan-docs.sh` in the indri.studio repository re-snapshots the Quick Start, interface excerpts and A4 overview from this repository.
 
 ## Work sequence
 

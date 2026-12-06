@@ -1010,7 +1010,8 @@ Probe execution, cleanup, and changing-selection errors cannot be overridden.
 .TP
 .BI --verify-mode " auto|size|hash|content"
 Choose the comparison level. Auto reads both copies for local and generic
-remote destinations, and uses sizes plus available hashes for S3/R2. Size
+remote destinations, and uses sizes plus available hashes for S3/R2 and Drive
+with a local source. Remote and Docker sources select full content. Size
 checks lengths only; hash may fall back to size when hashes are unavailable
 and is rejected for FTP. Content reads both byte streams and may incur
 download charges.
@@ -1094,8 +1095,9 @@ deleted from the destination and logged. Source files are never deleted.
 After a quiet edit period, the runner runs a final copy, deletes excluded
 catalog objects, then verifies eligible files by default. Local destinations
 use rclone check --download --one-way, reading and comparing both copies.
-Cloud destinations compare sizes and available hashes unless --verify-mode
-content requests a full content read. --verify-mode size checks lengths only;
+With a local source, S3/R2 and Drive compare sizes and available hashes.
+Generic remote destinations and remote or Docker sources default to full content.
+--verify-mode content explicitly requests a full content read. --verify-mode size checks lengths only;
 --no-verify skips the check. Watch and status
 show a checked-file progress bar, plus a content-read bar during full reads.
 .PP

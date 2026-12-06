@@ -4,7 +4,8 @@ On 12 November 2026, Will confirmed Erawan as the name of the visual backup, com
 
 - [x] Create a fresh project-only Git history without home-repository history.
 - [x] Rename the executable, manual, environment variables, default state paths, temporary names, and documentation to Erawan.
-- [x] Create the private repository at https://github.com/wbniv/erawan.
+- [x] Create the standalone repository at https://github.com/wbniv/erawan (initially private).
+- [x] Make the MIT-licensed repository public (2026-12-05).
 - [x] Add the MIT license and a Python test workflow.
 - [x] Complete local tests, push, and verify a fresh clone.
 - [x] Update private home-workspace shortcuts and remove the old tracked project copy.

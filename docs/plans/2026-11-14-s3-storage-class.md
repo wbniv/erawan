@@ -6,9 +6,9 @@
 
 **Reported from:** a real backup. The 70 GiB `~/.llvm-internal-archives-20261103` was going to `r2:will-scandisk-500g-backup/computer-archive/2026-11-03-llvm-internal-archives` as cold backup data. Erawan could only store it in R2 Standard.
 
-## The deficiency
+## Original deficiency — 2026-11-14
 
-`erawan backup run` has no option for an S3-type destination's storage class. Every object lands in whatever the rclone remote or the bucket defaults to. For R2, that is **Standard** unless the bucket's default was changed in the dashboard. Erawan's own `configure_r2` remotes set no `storage_class`; the `r2:` remote on this host has only `provider`, `endpoint`, `region`, `acl` and `no_check_bucket`.
+At the time of this report, `erawan backup run` had no option for an S3-type destination's storage class. Every object lands in whatever the rclone remote or the bucket defaults to. For R2, that is **Standard** unless the bucket's default was changed in the dashboard. Erawan's own `configure_r2` remotes set no `storage_class`; the `r2:` remote on this host has only `provider`, `endpoint`, `region`, `acl` and `no_check_bucket`.
 
 For backups, which are written once and rarely read, that is the expensive class. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) (page updated 30 Oct 2026):
 
@@ -22,7 +22,7 @@ For backups, which are written once and rarely read, that is the expensive class
 
 For the 75 GB above, that is about $1.13 a month in Standard against about $0.75 in Infrequent Access: a third less on storage, and it scales with every backup.
 
-The only workarounds today are outside Erawan, and none is recorded with the job:
+Before implementation, the workarounds were outside Erawan and were not recorded with the job:
 - Set the bucket's default class in the Cloudflare dashboard. That applies to everything in the bucket.
 - Add `storage_class = STANDARD_IA` to the rclone remote. That applies to every job using the remote.
 - Set `RCLONE_S3_STORAGE_CLASS` in the environment. This is untested: it works only if Erawan passes the environment through to rclone, and nothing saves it with the job, so a resumed run can silently write the other class.
@@ -37,7 +37,7 @@ Infrequent Access changes the cost of things Erawan already does:
 3. **No free tier.** For small jobs under 10 GB, IA costs more than Standard.
 4. **Mixed classes.** If a job's class changes between runs, the destination holds both classes. Nothing reports which is which.
 
-## Proposed shape (to be settled in a design pass)
+## Original proposal (settled by the implementation recorded above)
 
 - **New option.** `--storage-class {STANDARD,STANDARD_IA,off}` for S3-type destinations, saved with the job like `--chunk-size` and `--upload-concurrency` (`bin/multipart.py`, `bin/plan.py:431`, `bin/wizard.py:981`). It is passed to rclone as `--s3-storage-class`. For other providers, accept their class names or refuse; the AWS names are a separate question.
 - **`backup plan` warnings.** The plan states the class, and warns when IA meets the costs above:
