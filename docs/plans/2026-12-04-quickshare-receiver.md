@@ -1,6 +1,6 @@
 # Plan: `erawan phone receive`, a Quick Share receiver (phase 1c)
 
-**Status:** designed and built 2026‑12‑04, against a fake helper only: design `d97ad95`, adapter and fake helper `67bb54a`, command `1624961`, then the docs. Verification is in the parent plan, [Android phones as Erawan endpoints](2026-12-02-android-phone-endpoints.md#verification-phase-1c-erawan-phone-receive), steps 19 to 27. Steps 24 to 27 need a real phone on the same Wi‑Fi and are **PENDING**.
+**Status:** designed and built 2026‑12‑04: design `d97ad95`, adapter and fake helper `67bb54a`, command `1624961`, then the docs. Verification is in the parent plan, [Android phones as Erawan endpoints](2026-12-02-android-phone-endpoints.md#verification-phase-1c-erawan-phone-receive), steps 19 to 27. Steps 24 to 27 passed on a real Pixel on 2026‑12‑04; files that take over about 30 s need a helper that sends keep‑alives (parent plan, steps 26 and 29).
 **TODO item:** "No app, no developer mode, no cable: `erawan phone receive` as a Quick Share receiver (phase 1c)" (T4).
 **Prompted by:** Will, 2026‑12‑03: *"can we support the phone directly without cable (and without developer support enabled)?"* Stock Android's only built‑in wireless route is Quick Share, and the phone starts every transfer. So Erawan receives into a job, stages the files, checks them and files them.
 
