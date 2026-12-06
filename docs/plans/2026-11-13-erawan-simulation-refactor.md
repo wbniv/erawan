@@ -60,10 +60,10 @@ No visible surface: the page must look and behave exactly as before. The check i
 
 ## Verification
 
-1. Build the page from `main` before the page change and keep it; build again after; diff `dist/apps/erawan/index.html`. **Open.**
-2. Run `verify-live-sims.py` ([v4 bundle](2026-11-12-erawan-landing-page-visual-plan-v4/verify-live-sims.py)) against the local build: all 12 situations play to the gate or the end; the C16 filename gate, D keeper select and D03 intent select change the outcome. **Open.**
-3. Reduced motion and no-JavaScript still behave as in v4. **Open.**
-4. After deploy, step 2 again against the live page. **Open.**
+1. Build the page from `main` before the page change and keep it; build again after; diff `dist/apps/erawan/index.html`. **Not run: the refactor was abandoned (see the note at the top), so there is nothing to check.**
+2. Run `verify-live-sims.py` ([v4 bundle](2026-11-12-erawan-landing-page-visual-plan-v4/verify-live-sims.py)) against the local build: all 12 situations play to the gate or the end; the C16 filename gate, D keeper select and D03 intent select change the outcome. **Not run: the refactor was abandoned (see the note at the top), so there is nothing to check.**
+3. Reduced motion and no-JavaScript still behave as in v4. **Not run: the refactor was abandoned (see the note at the top), so there is nothing to check.**
+4. After deploy, step 2 again against the live page. **Not run: the refactor was abandoned (see the note at the top), so there is nothing to check.**
 
 ## What replaced it: a drift guard
 
