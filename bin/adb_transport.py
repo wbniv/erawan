@@ -249,10 +249,6 @@ def run(args, source, state, excludes, options, backup):
         if mount == backup.ROOT:
             backup.log(state, f'⚠ {dest} is on the system disk (--allow-root-dest): '
                        'this copy is lost if that disk fails.')
-        if source.transport == 'adb' and source.serial in source.allow_managed and \
-                source.serial in adb_endpoint.coordinator_lookup()['devices']:
-            backup.log(state, f'Phone {source.serial} is managed by the device coordinator; '
-                       'this job overrides that (--allow-managed)')
         saved_path = state / 'options.json'
         previous = json.loads(saved_path.read_text()) if saved_path.exists() else {}
         options = {key: value for key, value in options.items()

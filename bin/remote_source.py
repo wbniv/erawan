@@ -398,13 +398,10 @@ class AdbSource(PhoneSource):
     replug_text = 'Replug the original phone'
     bind_hint = 'adb://SERIAL/...'
 
-    def __init__(self, location: str, serial: str | None = None, allow_managed=()):
+    def __init__(self, location: str, serial: str | None = None):
         self.location = adb_endpoint.normalize(location)
         self.requested, self.path = adb_endpoint.split(self.location)
-        # Coordinator-managed serials this job may use; exact serials from --allow-managed.
-        self.allow_managed = tuple(allow_managed)
-        self.serial = serial or adb_endpoint.resolve(self.location,
-                                                     allow_managed=self.allow_managed)
+        self.serial = serial or adb_endpoint.resolve(self.location)
         self.inventory = {}
         self.inventory_loaded = False
         self.omitted = {}
@@ -420,8 +417,7 @@ class AdbSource(PhoneSource):
 
     def check(self):
         """Stop when the phone is gone or another phone answers for the location."""
-        adb_endpoint.resolve(self.location, expected=self.serial,
-                             allow_managed=self.allow_managed)
+        adb_endpoint.resolve(self.location, expected=self.serial)
 
     def is_dir(self):
         return adb_endpoint.is_dir(self.serial, self.path)
@@ -538,18 +534,9 @@ class KdeConnectSource(PhoneSource):
         return kdeconnect_transport.fetch(self, batch, staging, mode)
 
 
-def saved_allow_managed(state) -> tuple[str, ...]:
-    """The serials a job's options.json lets through although the coordinator lists them."""
-    try:
-        saved = json.loads((Path(state) / 'options.json').read_text()).get('allow_managed')
-    except (OSError, ValueError, AttributeError):
-        return ()
-    return tuple(item for item in saved if isinstance(item, str)) if isinstance(saved, list) else ()
-
-
-def source_from_location(location, drive_docs=None, allow_managed=()):
+def source_from_location(location, drive_docs=None):
     if adb_endpoint.is_adb(location):
-        return AdbSource(str(location), allow_managed=allow_managed)
+        return AdbSource(str(location))
     if kdeconnect_endpoint.is_kdeconnect(location):
         return KdeConnectSource(str(location))
     if is_docker(location):

@@ -10,16 +10,15 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from unittest.mock import patch
 
 
 BIN = Path(__file__).resolve().parents[1] / 'bin'
 FAKE_ADB = Path(__file__).resolve().parent / 'fixtures' / 'fake_adb.py'
-FAKE_COORDINATOR = Path(__file__).resolve().parent / 'fixtures' / 'fake_coordinator.py'
 sys.path.insert(0, str(BIN))
 import adb_endpoint as adb  # noqa: E402
 import adb_transport  # noqa: E402
@@ -40,40 +39,22 @@ def sha(path):
 
 
 class FakePhone:
-    """Point ERAWAN_ADB at the fake client with a devices file and a command log.
+    """Point ERAWAN_ADB at the fake client with a devices file and a command log."""
 
-    The device coordinator's CLI is switched off unless ``coordinator`` is a list
-    of device records (or a CLI path); then ERAWAN_COORDINATOR_CLI names the fake
-    coordinator, which answers in ``coordinator_mode`` (ok, fail or hang).
-    """
-
-    def __init__(self, root: Path, devices=READY, coordinator=None, coordinator_mode='ok'):
+    def __init__(self, root: Path, devices=READY):
         self.root = root
         self.devices = root / 'devices.txt'
         self.log = root / 'adb.log'
-        self.coordinator_log = root / 'coordinator.log'
         self.devices.write_text(devices)
         env = {'ERAWAN_ADB': str(FAKE_ADB),
                'FAKE_ADB_DEVICES': str(self.devices),
                'FAKE_ADB_LOG': str(self.log),
-               'ERAWAN_COORDINATOR_CLI': '',
                'ERAWAN_BUSCTL': ''}  # KDE Connect off: tests/test_kdeconnect_endpoint.py
-        if isinstance(coordinator, str):
-            env['ERAWAN_COORDINATOR_CLI'] = coordinator
-        elif coordinator is not None:
-            records = root / 'coordinator.json'
-            records.write_text(json.dumps(coordinator))
-            env.update(ERAWAN_COORDINATOR_CLI=str(FAKE_COORDINATOR),
-                       FAKE_COORDINATOR_DEVICES=str(records),
-                       FAKE_COORDINATOR_MODE=coordinator_mode,
-                       FAKE_COORDINATOR_LOG=str(self.coordinator_log))
         self.patch = patch.dict(os.environ, env)
 
     def __enter__(self):
         os.chmod(FAKE_ADB, 0o755)
-        os.chmod(FAKE_COORDINATOR, 0o755)
         adb._FIND_MODE.clear()
-        adb._COORDINATOR.clear()
         self.patch.start()
         return self
 
@@ -84,11 +65,6 @@ class FakePhone:
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
-
-    def coordinator_calls(self):
-        if not self.coordinator_log.exists():
-            return []
-        return [json.loads(line) for line in self.coordinator_log.read_text().splitlines()]
 
 
 class SpellingTests(unittest.TestCase):
@@ -281,193 +257,32 @@ class PhoneDoctorTests(unittest.TestCase):
 
 OTHER_SERIAL = '9B0000XYZ123'
 OTHER = f'{OTHER_SERIAL}       device usb:3-2 product:x model:Moto_G device:x transport_id:3\n'
-COORDINATED = [{'id': 'phone-pixel-8-pro', 'serial': SERIAL, 'model': 'Pixel 8 Pro'},
-               {'id': 'chromecast-test-01', 'serial': '2628105GN0GT7C', 'model': 'Chromecast'}]
+
+# The device coordinator is a separate tool: Erawan treats every phone alike and
+# never asks the coordinator anything. Its CLI is replaced by a tripwire stub.
+STUB = """#!/bin/sh
+echo "$0 $*" >> "$STUB_LOG"
+echo '[{"id": "phone-pixel-8-pro", "serial": "%s", "model": "Pixel 8 Pro"}]'
+""" % SERIAL
 
 
-class CoordinatorTests(unittest.TestCase):
-    """Phones the device coordinator lists are hands-off: marked, never connected to."""
-
-    def listing(self, devices, *arguments, coordinator=COORDINATED, mode='ok', timeout=None):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            sysfs = root / 'sysfs'
-            sysfs.mkdir()
-            fake_sysfs(sysfs, '3-1', adb_interface=True)
-            if OTHER_SERIAL in devices:
-                fake_sysfs(sysfs, '3-2', adb_interface=True, serial=OTHER_SERIAL, name='Moto G')
-            with FakePhone(root, devices, coordinator, mode) as fake, \
-                 patch.object(adb, 'SYSFS', sysfs), \
-                 patch.object(adb, 'COORDINATOR_TIMEOUT', timeout or adb.COORDINATOR_TIMEOUT):
-                output, errors = io.StringIO(), io.StringIO()
-                with redirect_stdout(output), redirect_stderr(errors):
-                    code = phone.main(list(arguments))
-                calls = types.SimpleNamespace(adb=fake.calls(),
-                                              coordinator=fake.coordinator_calls())
-                return code, output.getvalue(), errors.getvalue(), calls
-
-    def test_listed_phone_is_marked_and_never_connected_to(self):
-        code, output, errors, fake = self.listing(READY)
-        self.assertEqual(code, 0, errors)
-        self.assertIn('◇ managed', output)
-        self.assertIn('Managed by the coordinator (hands-off)', output)
-        self.assertIn('phone-pixel-8-pro', output)
-        self.assertNotIn('● ready', output)
-        self.assertNotIn('erawan backup plan', output)
-        self.assertEqual(fake.coordinator, [{'argv': ['devices'], 'json': 'true'}])
-        self.assertFalse([call for call in fake.adb if SERIAL in call])
-        self.assertEqual({call[0] for call in fake.adb}, {'devices'})
-
-    def test_json_names_the_state_and_the_coordinator(self):
-        code, output, _, _ = self.listing(READY, '--json')
-        data = json.loads(output)
-        self.assertEqual([(item['state'], item['serial'], item['coordinator_id'])
-                          for item in data['phones'] if item['serial'] == SERIAL],
-                         [('managed', SERIAL, 'phone-pixel-8-pro')])
-        self.assertEqual(data['coordinator'], str(FAKE_COORDINATOR))
-
-    def test_unlisted_phone_is_unaffected(self):
-        code, output, errors, fake = self.listing(READY + OTHER)
-        self.assertEqual(code, 0, errors)
-        self.assertIn('◇ managed', output)
-        self.assertIn(f'erawan backup plan adb://{OTHER_SERIAL}/', output)
-        self.assertTrue([call for call in fake.adb if OTHER_SERIAL in call])
-        self.assertFalse([call for call in fake.adb if SERIAL in call])
-        code, output, _, _ = self.listing(READY, coordinator=COORDINATED[1:])
-        self.assertNotIn('managed', output)
-        self.assertIn('● ready', output)
-
-    def test_managed_phone_that_only_the_usb_bus_shows_is_still_marked(self):
-        code, output, _, fake = self.listing('')
-        self.assertIn('◇ managed', output)
-        self.assertNotIn('busy', output)
-        self.assertEqual(fake.adb, [['devices', '-l']])
-
-    def test_missing_cli_degrades_silently(self):
-        code, output, errors, _ = self.listing(READY, coordinator='/nonexistent/chromecast')
-        self.assertEqual(code, 0)
-        self.assertIn('● ready', output)
-        self.assertNotIn('managed', output)
-        self.assertEqual(errors, '')
-        code, output, _, _ = self.listing(READY, '--json', coordinator='/nonexistent/chromecast')
-        self.assertIsNone(json.loads(output)['coordinator'])
-
-    def test_failing_cli_degrades_with_a_note(self):
-        code, output, errors, _ = self.listing(READY, mode='fail')
-        self.assertEqual(code, 0)
-        self.assertIn('● ready', output)
-        self.assertIn("could not read the device coordinator's list", errors)
-        self.assertIn('exit 1', errors)
-
-    def test_hanging_cli_is_cut_off_by_the_timeout(self):
-        code, output, errors, _ = self.listing(READY, mode='hang', timeout=1)
-        self.assertEqual(code, 0)
-        self.assertIn('● ready', output)
-        self.assertIn('no answer within 1 seconds', errors)
-
-    def test_unparseable_answer_degrades_with_a_note(self):
-        with tempfile.TemporaryDirectory() as directory:
-            stub = Path(directory) / 'chromecast'
-            stub.write_text('#!/bin/sh\necho "not json"\n')
-            stub.chmod(0o755)
-            code, output, errors, _ = self.listing(READY, coordinator=str(stub))
-        self.assertEqual(code, 0)
-        self.assertIn('● ready', output)
-        self.assertIn('unreadable answer', errors)
-
-    def test_adb_location_for_a_managed_phone_is_refused_before_any_adb_call(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY, COORDINATED) as fake:
-                for location in (f'adb://{SERIAL}/sdcard', 'adb://usb/sdcard'):
-                    with self.assertRaisesRegex(adb.PhoneManaged,
-                                                'managed by the device coordinator'):
-                        adb.resolve(location)
-                with self.assertRaises(adb.PhoneManaged):
-                    AdbSource(f'adb://{SERIAL}/sdcard')
-                self.assertEqual(fake.calls(), [] if not fake.calls() else
-                                 [call for call in fake.calls() if call == ['devices', '-l']])
-                self.assertFalse([call for call in fake.calls() if SERIAL in call])
-
-    def test_usb_alias_skips_a_managed_phone_for_the_unmanaged_one(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY + OTHER, COORDINATED):
-                self.assertEqual(adb.resolve('adb://usb/sdcard'), OTHER_SERIAL)
-
-    def test_browser_offers_only_unmanaged_phones(self):
-        import browser
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY + OTHER, COORDINATED), \
-                 patch.object(adb, 'SYSFS', Path(directory) / 'none'):
-                self.assertEqual([phone['serial'] for phone in browser.ready_phones()],
-                                 [OTHER_SERIAL])
-
-    def test_lookup_is_reused_within_the_ttl(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY + OTHER, COORDINATED) as fake:
-                adb.resolve('adb://usb/sdcard')
-                adb.resolve(f'adb://{OTHER_SERIAL}/sdcard')
-                self.assertEqual(len(fake.coordinator_calls()), 1)
-
-    def test_allowed_serial_passes_resolve_by_name_and_by_usb(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY, COORDINATED):
-                self.assertEqual(adb.resolve(f'adb://{SERIAL}/sdcard', allow_managed=(SERIAL,)),
-                                 SERIAL)
-                self.assertEqual(adb.resolve('adb://usb/sdcard', allow_managed=[SERIAL]), SERIAL)
-                self.assertEqual(adb.resolve('adb://usb/sdcard', expected=SERIAL,
-                                             allow_managed=(SERIAL,)), SERIAL)
-
-    def test_allow_matches_the_exact_serial_only(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY + OTHER, COORDINATED):
-                for allowed in ((OTHER_SERIAL,), ('*',), (SERIAL[:-1],), (SERIAL.lower(),),
-                                (SERIAL + 'X',), ('usb',), ('all',)):
-                    with self.subTest(allowed=allowed):
-                        with self.assertRaises(adb.PhoneManaged):
-                            adb.resolve(f'adb://{SERIAL}/sdcard', allow_managed=allowed)
-                # An allowed managed phone is eligible for adb://usb, and then competes
-                # with the other ready phone like any second phone does.
-                with self.assertRaisesRegex(ValueError, 'Several phones are ready on USB'):
-                    adb.resolve('adb://usb/sdcard', allow_managed=(SERIAL,))
-                self.assertEqual(adb.resolve('adb://usb/sdcard', allow_managed=(OTHER_SERIAL,)),
-                                 OTHER_SERIAL)
-
-    def test_refusal_names_the_override(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY, COORDINATED):
-                with self.assertRaisesRegex(adb.PhoneManaged,
-                                            f'--allow-managed {SERIAL}'):
-                    adb.resolve(f'adb://{SERIAL}/sdcard')
-
-    def test_phone_list_ignores_the_override_and_still_shows_managed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with FakePhone(Path(directory), READY, COORDINATED):
-                adb.resolve(f'adb://{SERIAL}/sdcard', allow_managed=(SERIAL,))
-                self.assertEqual([(row['state'], row['serial']) for row in adb.phones()
-                                  if row['serial'] == SERIAL], [('managed', SERIAL)])
-        code, output, errors, _ = self.listing(READY)
-        self.assertIn('◇ managed', output)
-
-    def test_allow_managed_values_are_validated(self):
-        self.assertEqual(adb.parse_allow_managed(None), ([], False))
-        self.assertEqual(adb.parse_allow_managed([SERIAL, OTHER_SERIAL, SERIAL]),
-                         ([SERIAL, OTHER_SERIAL], False))
-        self.assertEqual(adb.parse_allow_managed(['OFF']), ([], True))
-        for bad in ('', ' ', 'a b', 'a\tb', 'a\nb', 'a\x7fb', 'a/b', '/', '*', 'abc*', 'a?',
-                    '[a]', 'usb', 'USB', 'all', 'ALL'):
-            with self.subTest(bad=bad):
-                with self.assertRaisesRegex(ValueError, '--allow-managed .* is not an adb serial'):
-                    adb.parse_allow_managed([bad])
-        with self.assertRaisesRegex(ValueError, 'cannot be combined'):
-            adb.parse_allow_managed(['off', SERIAL])
-
-
-class AllowManagedJobTests(unittest.TestCase):
-    """--allow-managed through backup run and backup plan, against the fake phone and coordinator."""
+class NoCoordinatorTests(unittest.TestCase):
+    """phone list, adb:// plans and runs never execute the coordinator's CLI."""
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        self.log = self.root / 'stub.log'
+        for name in ('chromecast', 'wf-device-coordinator'):
+            (self.bin / name).write_text(STUB)
+            (self.bin / name).chmod(0o755)
+        # The old override names the stub too, so a lookup that survived would run it.
+        self.env = patch.dict(os.environ, {
+            'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}', 'STUB_LOG': str(self.log),
+            'ERAWAN_COORDINATOR_CLI': str(self.bin / 'chromecast')})
+        self.env.start()
         self.phone_root = self.root / 'phone' / 'Download'
         self.phone_root.mkdir(parents=True)
         (self.phone_root / 'notes.txt').write_text('three\n')
@@ -476,16 +291,54 @@ class AllowManagedJobTests(unittest.TestCase):
         self.dest = self.mount / 'phone-test'
         self.state = self.root / 'state'
         self.location = f'adb://{SERIAL}{self.phone_root}'
-        self.fake = FakePhone(self.root, READY + OTHER, COORDINATED)
+        self.fake = FakePhone(self.root, READY + OTHER)
         self.fake.__enter__()
+        self.spawned = []
+        real_run, real_popen = subprocess.run, subprocess.Popen
+
+        def run(argv, *args, **kwargs):
+            self.spawned.append(argv)
+            return real_run(argv, *args, **kwargs)
+
+        def popen(argv, *args, **kwargs):
+            self.spawned.append(argv)
+            return real_popen(argv, *args, **kwargs)
+
+        self.spies = [patch.object(subprocess, 'run', run), patch.object(subprocess, 'Popen', popen)]
+        for spy in self.spies:
+            spy.start()
 
     def tearDown(self):
+        for spy in self.spies:
+            spy.stop()
         self.fake.__exit__()
+        self.env.stop()
         self.directory.cleanup()
 
-    def run_backup(self, *extra, source=None):
-        arguments = ['backup.py', source or self.location, str(self.dest), '--state-dir',
-                     str(self.state), '--dest-mount', str(self.mount), *extra]
+    def assert_coordinator_untouched(self):
+        self.assertFalse(self.log.exists(), 'the coordinator stub ran')
+        names = [Path(str(argv[0] if isinstance(argv, (list, tuple)) else argv)).name
+                 for argv in self.spawned]
+        self.assertFalse([name for name in names if name in ('chromecast', 'wf-device-coordinator')],
+                         names)
+        self.assertFalse([argv for argv in self.spawned
+                          if '/opt/wf-device-coordinator' in ' '.join(map(str, argv))])
+
+    def listing(self, *arguments):
+        sysfs = self.root / 'sysfs'
+        if not sysfs.exists():
+            sysfs.mkdir()
+            fake_sysfs(sysfs, '3-1', adb_interface=True)
+            fake_sysfs(sysfs, '3-2', adb_interface=True, serial=OTHER_SERIAL, name='Moto G')
+        with patch.object(adb, 'SYSFS', sysfs):
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = phone.main(list(arguments))
+        return code, output.getvalue(), errors.getvalue()
+
+    def run_backup(self, *extra, state=None):
+        arguments = ['backup.py', self.location, str(self.dest), '--state-dir',
+                     str(state or self.state), '--dest-mount', str(self.mount), *extra]
         errors = io.StringIO()
         with patch.object(Path, 'is_mount', lambda path: path in (self.mount, Path('/'))), \
              patch.object(sys, 'argv', arguments), redirect_stdout(io.StringIO()), \
@@ -506,150 +359,78 @@ class AllowManagedJobTests(unittest.TestCase):
                 code = exc.code
         return code, output.getvalue(), errors.getvalue()
 
-    def saved(self):
-        return json.loads((self.state / 'options.json').read_text())
+    def test_phone_list_shows_every_phone_alike_and_never_asks_the_coordinator(self):
+        code, output, errors = self.listing()
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(errors, '')
+        self.assertEqual(output.count('● ready'), 2)
+        self.assertNotIn('managed', output)
+        self.assertNotIn('coordinator', output)
+        self.assertIn(f'erawan backup plan adb://{SERIAL}/', output)
+        self.assertIn(f'erawan backup plan adb://{OTHER_SERIAL}/', output)
+        code, output, _ = self.listing('--json')
+        data = json.loads(output)
+        self.assertNotIn('coordinator', data)
+        self.assertEqual([(item['state'], item['serial']) for item in data['phones']],
+                         [('ready', SERIAL), ('ready', OTHER_SERIAL)])
+        self.assertTrue(all('coordinator_id' not in item for item in data['phones']))
+        self.assert_coordinator_untouched()
 
-    def test_managed_phone_is_refused_without_the_flag(self):
+    def test_adb_plan_never_asks_the_coordinator(self):
+        code, _, errors = self.run_plan(self.location, str(self.dest))
+        self.assertFalse(code, errors)
+        self.assertNotIn('coordinator', errors)
+        self.assertNotIn('ALLOW_MANAGED', errors)
+        self.assertTrue([call for call in self.fake.calls() if SERIAL in call])
+        self.assert_coordinator_untouched()
+
+    def test_adb_backup_run_never_asks_the_coordinator(self):
         code, errors = self.run_backup()
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
-        self.assertIn(f'--allow-managed {SERIAL}', errors)
-        self.assertFalse(self.state.exists())
-        self.assertFalse(self.dest.exists())
-        self.assertFalse([call for call in self.fake.calls() if SERIAL in call])
-
-    def test_another_serial_does_not_unlock_the_phone(self):
-        code, errors = self.run_backup('--allow-managed', OTHER_SERIAL)
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
-        self.assertFalse(self.state.exists())
-
-    def test_flag_lets_the_phone_through_and_is_saved_and_survives_a_resume(self):
-        code, errors = self.run_backup('--allow-managed', SERIAL)
         self.assertEqual(code, 0, errors)
         self.assertEqual((self.dest / 'notes.txt').read_text(), 'three\n')
-        self.assertEqual(self.saved()['allow_managed'], [SERIAL])
-        log = (self.state / 'runner.log').read_text()
-        self.assertIn(f'Phone {SERIAL} is managed by the device coordinator; '
-                      'this job overrides that', log)
-        # Resume without the flag: the saved allowance still applies and is kept.
+        self.assert_coordinator_untouched()
+
+    def test_resolve_and_the_source_object_treat_the_phone_like_any_other(self):
+        self.assertEqual(adb.resolve(f'adb://{SERIAL}/sdcard'), SERIAL)
+        self.assertEqual(AdbSource(f'adb://{SERIAL}/sdcard').serial, SERIAL)
+        with self.assertRaisesRegex(ValueError, 'Several phones are ready on USB'):
+            adb.resolve('adb://usb/sdcard')
+        self.assertFalse(hasattr(adb, 'coordinator_lookup'))
+        self.assertFalse(hasattr(adb, 'PhoneManaged'))
+        self.assert_coordinator_untouched()
+
+    def test_the_allow_managed_option_is_gone(self):
+        for run in (lambda: self.run_backup('--allow-managed', SERIAL)[1],
+                    lambda: self.run_plan(self.location, str(self.dest),
+                                          '--allow-managed', SERIAL)[2]):
+            self.assertIn('unrecognized arguments: --allow-managed', run())
+        self.assertFalse(self.state.exists())
+
+    def test_a_job_saved_with_allow_managed_still_loads_and_runs(self):
+        self.assertEqual(self.run_backup()[0], 0)
+        options = self.state / 'options.json'
+        saved = json.loads(options.read_text())
+        saved['allow_managed'] = [SERIAL]
+        options.write_text(json.dumps(saved, indent=2) + '\n')
+        before = options.read_bytes()
+        # Reading the job leaves the old field alone.
+        code, _, errors = self.run_plan('--state-dir', str(self.state))
+        self.assertFalse(code, errors)
+        self.assertEqual(options.read_bytes(), before)
         (self.dest / 'notes.txt').unlink()
         code, errors = self.run_backup()
         self.assertEqual(code, 0, errors)
         self.assertEqual((self.dest / 'notes.txt').read_text(), 'three\n')
-        self.assertEqual(self.saved()['allow_managed'], [SERIAL])
-        # A different job (another state directory) does not inherit it.
-        code, errors = self.run_backup(
-            '--state-dir', str(self.root / 'elsewhere'))
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
+        self.assert_coordinator_untouched()
 
-    def test_saved_allowance_is_found_for_an_automatic_job_name(self):
-        named = self.root / 'jobs'
-        base = ['backup.py', self.location, str(self.dest), '--dest-mount', str(self.mount)]
-
-        def run(*extra):
-            errors = io.StringIO()
-            with patch.object(Path, 'is_mount', lambda path: path in (self.mount, Path('/'))), \
-                 patch.object(sys, 'argv', base + list(extra)), \
-                 redirect_stdout(io.StringIO()), redirect_stderr(errors):
-                try:
-                    return backup.main(), errors.getvalue()
-                except SystemExit as exc:
-                    return exc.code, errors.getvalue()
-
-        with patch.object(backup, 'named_state_root', lambda: named):
-            self.assertEqual(run()[0], 2)
-            self.assertEqual(run('--allow-managed', SERIAL)[0], 0)
-            (self.dest / 'notes.txt').unlink()
-            code, errors = run()
-            self.assertEqual(code, 0, errors)
-        self.assertEqual((self.dest / 'notes.txt').read_text(), 'three\n')
-
-    def test_off_removes_the_saved_serials_even_when_the_run_is_refused(self):
-        self.assertEqual(self.run_backup('--allow-managed', SERIAL)[0], 0)
-        self.assertEqual(self.run_backup('--allow-managed', OTHER_SERIAL)[0], 0)
-        self.assertEqual(self.saved()['allow_managed'], sorted([SERIAL, OTHER_SERIAL]))
-        code, errors = self.run_backup('--allow-managed', 'off')
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
-        self.assertNotIn('allow_managed', self.saved())
-        code, errors = self.run_backup()
-        self.assertEqual(code, 2)
-
-    def test_bad_values_and_non_phone_sources_are_refused(self):
-        for bad in ('', 'a b', 'a/b', '*', 'usb', 'all'):
-            with self.subTest(bad=bad):
-                code, errors = self.run_backup('--allow-managed', bad)
-                self.assertEqual(code, 2)
-                self.assertIn('is not an adb serial', errors)
-                self.assertFalse(self.state.exists())
-        code, errors = self.run_backup('--allow-managed', 'off', '--allow-managed', SERIAL)
-        self.assertEqual(code, 2)
-        self.assertIn('cannot be combined', errors)
-        local = self.root / 'local'
-        local.mkdir()
-        code, errors = self.run_backup('--allow-managed', SERIAL, source=str(local))
-        self.assertEqual(code, 2)
-        self.assertIn('applies only to an Android phone', errors)
-
-    def test_plan_prints_the_override_line_and_refuses_without_it(self):
-        code, _, errors = self.run_plan(self.location, str(self.dest))
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
-        code, output, errors = self.run_plan(self.location, str(self.dest),
-                                             '--allow-managed', SERIAL)
-        self.assertIn(f'ALLOW_MANAGED\t{SERIAL} is managed by the device coordinator '
-                      '(phone-pixel-8-pro); this job overrides that', errors)
-        self.assertIn('COPY_OR_SKIP', output)
-        self.assertNotIn('unused', errors)
-
-    def test_plan_flags_an_allowed_serial_that_matches_nothing_as_unused(self):
-        unmanaged = f'adb://{OTHER_SERIAL}{self.phone_root}'
-        code, _, errors = self.run_plan(unmanaged, str(self.dest), '--allow-managed', SERIAL,
-                                        '--allow-managed', 'NOSUCHPHONE')
-        self.assertIn(f'ALLOW_MANAGED\t{SERIAL} unused: this job copies from {OTHER_SERIAL}',
-                      errors)
-        self.assertIn(f'ALLOW_MANAGED\tNOSUCHPHONE unused: this job copies from {OTHER_SERIAL}',
-                      errors)
-        code, _, errors = self.run_plan(unmanaged, str(self.dest), '--allow-managed',
-                                        OTHER_SERIAL)
-        self.assertIn(f'{OTHER_SERIAL} unused: the device coordinator does not list this phone',
-                      errors)
-        # The run itself accepts an unknown serial silently.
-        code, errors = self.run_backup('--allow-managed', 'NOSUCHPHONE', source=unmanaged)
-        self.assertEqual(code, 0, errors)
-        self.assertNotIn('NOSUCHPHONE', errors)
-
-    def test_plan_of_a_saved_job_reads_the_saved_serials(self):
-        self.assertEqual(self.run_backup('--allow-managed', SERIAL)[0], 0)
-        code, _, errors = self.run_plan('--state-dir', str(self.state))
-        self.assertIn(f'ALLOW_MANAGED\t{SERIAL} is managed by the device coordinator', errors)
-        code, _, errors = self.run_plan('--state-dir', str(self.state), '--allow-managed', 'off')
-        self.assertEqual(code, 2)
-        self.assertIn('managed by the device coordinator', errors)
-
-    def test_plan_refuses_the_flag_for_a_local_source(self):
-        local = self.root / 'local'
-        local.mkdir()
-        code, _, errors = self.run_plan(str(local), str(self.dest), '--allow-managed', SERIAL)
-        self.assertEqual(code, 2)
-        self.assertIn('applies only to an Android phone', errors)
-
-    def test_job_readers_use_the_saved_serials(self):
-        from remote_source import saved_allow_managed
-        self.assertEqual(saved_allow_managed(self.state), ())
-        self.assertEqual(self.run_backup('--allow-managed', SERIAL)[0], 0)
-        self.assertEqual(saved_allow_managed(self.state), (SERIAL,))
-        source = source_from_location(self.location, allow_managed=saved_allow_managed(self.state))
-        self.assertEqual(source.serial, SERIAL)
-        source.check()
-        with self.assertRaises(adb.PhoneManaged):
-            source_from_location(self.location)
-        (self.state / 'options.json').write_text('not json')
-        self.assertEqual(saved_allow_managed(self.state), ())
-        (self.state / 'options.json').write_text('{"allow_managed": "x"}')
-        self.assertEqual(saved_allow_managed(self.state), ())
+    def test_the_real_cli_never_runs_the_stub(self):
+        env = dict(os.environ, ERAWAN_ADB=str(FAKE_ADB), ERAWAN_BUSCTL='',
+                   FAKE_ADB_DEVICES=str(self.fake.devices), FAKE_ADB_LOG=str(self.fake.log))
+        result = subprocess.run([str(BIN / 'erawan'), 'phone', 'list', '--json'], env=env,
+                                capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('coordinator', json.loads(result.stdout))
+        self.assertFalse(self.log.exists(), 'the coordinator stub ran')
 
 
 class PhoneJobTests(unittest.TestCase):
@@ -749,12 +530,12 @@ class PhoneJobTests(unittest.TestCase):
         real = adb.resolve
         seen = []
 
-        def switching(location, expected=None, allow_managed=()):
+        def switching(location, expected=None):
             if expected is not None:
                 seen.append(expected)
             if len(seen) > 1:
                 self.fake.devices.write_text('R5CW71XXXXX device usb:3-2 model:Galaxy_A54\n')
-            return real(location, expected=expected, allow_managed=allow_managed)
+            return real(location, expected=expected)
 
         with patch.object(adb_transport, 'BATCH_FILES', 1), \
              patch.object(adb, 'resolve', switching):

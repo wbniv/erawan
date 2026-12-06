@@ -41,7 +41,6 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --chunk-size " SIZE|off" ]
 .RI [ --upload-concurrency " N|off" ]
 .RI [ --storage-class " CLASS|off" ]
-.RI [ --allow-managed " SERIAL|off" ]
 .RI [ --accept-memory ]
 .br
 .B erawan backup run
@@ -73,7 +72,6 @@ erawan \- review, copy, and consolidate files across disks and cloud storage
 .RI [ --chunk-size " SIZE" ]
 .RI [ --upload-concurrency " N" ]
 .RI [ --storage-class " CLASS" ]
-.RI [ --allow-managed " SERIAL|off" ]
 .RI [ --allow-root-dest ]
 .RI [ --accept-memory ]
 .RI [ --limit " N" ]
@@ -630,21 +628,14 @@ automatically. R2 and S3 require explicit per-scan confirmation.
 List Android phones on USB and the state of each: ready, unauthorized,
 mtp-only (the phone offers file transfer only because USB debugging is off;
 Wireless debugging is a different switch), no-permissions, offline, busy
-(another adb server holds its USB interface), wifi (reached over Wi-Fi,
-never used), or managed (the device coordinator lists the phone, so it is
-hands-off and Erawan never connects to it). Each state is followed by the one step that makes the phone
+(another adb server holds its USB interface), or wifi (reached over Wi-Fi,
+never used). Each state is followed by the one step that makes the phone
 ready; a ready phone gets a backup plan command. It reads the user's own adb
-server and the USB bus in sysfs and never runs adb connect. The coordinator's
-device list is read, read-only, through its CLI (ERAWAN_COORDINATOR_CLI) and
-phones are matched by serial; if the CLI is absent, fails or does not answer
-within 15 seconds, no phone is marked and a failure is noted on standard error.
-An adb:// location that names a managed phone is refused, naming the
-coordinator, unless the job carries --allow-managed for that exact serial; phone
-list ignores the override and keeps showing the phone as managed. --wait, when no
+server and the USB bus in sysfs and never runs adb connect; every phone is
+treated alike. --wait, when no
 phone is ready, blocks on adb wait-for-usb-device and then lists; --timeout
 SECONDS gives up and exits 1. --json prints
-{"phones": [...], "adb": PATH, "server": "user", "coordinator": CLI or null,
-"kdeconnect": {...}}.
+{"phones": [...], "adb": PATH, "server": "user", "kdeconnect": {...}}.
 .IP
 A second section lists the phones paired with KDE Connect, read from the user's
 own KDE Connect daemon over D-Bus (never mounted, paired or started): reachable
@@ -781,8 +772,7 @@ and the copy is published only when its own SHA-256, read back from the
 destination, is equal; this proves the copy equals the bytes read through KDE
 Connect, not the file in the phone's storage. --verify-mode content reads each
 file through the mount a second time and requires the same SHA-256. Paths and
-refusals are as for adb://, plus --require-mount; --allow-managed does not
-apply. Expect about 3 MB/s over Wi-Fi.
+refusals are as for adb://, plus --require-mount. Expect about 3 MB/s over Wi-Fi.
 .TP
 .BI --dest " REMOTE:PATH|/MOUNT/DIRECTORY|docker://CONTAINER/path|ssh://[user@]host[:port]/path"
 Dedicated directory on a configured rclone remote, or an absolute directory
@@ -989,27 +979,6 @@ above a quarter of MemAvailable the run refuses unless --accept-memory. If
 MemAvailable cannot be read, nothing is refused.
 .B off
 removes it; unset, rclone's 4 applies.
-.TP
-.BI --allow-managed " SERIAL"
-adb:// sources only: let this job use the phone with exactly this serial
-although the device coordinator manages it (phone list shows it as managed, and
-a job without this flag refuses it). One serial per flag; repeat the flag for
-more phones. The serial must match exactly: no wildcard, and neither usb nor all
-is accepted, nor a value with whitespace, a control character or a slash. It is
-saved in options.json with the job, so a later run, resume or
-.B backup plan
-without the flag keeps it, and serials given later are added to the saved ones.
-.B off
-removes the saved serials at once, even when the run is then refused. An
-adb://usb source also counts an allowed managed phone as ready. A serial that is
-not the job's phone, or that the coordinator does not list, is accepted without
-comment and
-.B backup plan
-prints it as unused.
-.B backup plan
-prints one ALLOW_MANAGED line naming the serial, saying the coordinator manages
-it and that the job overrides that. The job log records the same. Other sources
-refuse the option.
 .TP
 .BI --storage-class " CLASS"
 S3-type destinations only: STANDARD or STANDARD_IA (Infrequent Access), saved
@@ -1233,12 +1202,6 @@ offered name, sender address and PIN; and accepted files not yet filed.
 The adb client used for adb:// sources and phone list, when adb is not on
 PATH or another binary is wanted. A server it starts has mDNS discovery and
 auto-connect switched off (ADB_MDNS=0, ADB_MDNS_AUTO_CONNECT=0).
-.TP
-.B ERAWAN_COORDINATOR_CLI
-The device coordinator's command line, which phone list and adb:// sources run
-as "CLI devices" (with WF_CC_JSON=true) to read its device list. Default
-/opt/wf-device-coordinator/bin/chromecast; an empty value switches the lookup
-off.
 .TP
 .B ERAWAN_BUSCTL
 The busctl client used to reach the KDE Connect daemon for kdeconnect:// sources

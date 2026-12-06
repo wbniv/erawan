@@ -13,14 +13,12 @@ import backup
 from catalog_revision import (active_revision, adopt, atomic_json, catalog_names,
                               clean_committed_proposal, digest, fingerprint,
                               read_metadata, recover_adoption)
-from remote_source import (GoogleDriveSource, RemoteSource, saved_allow_managed,
-                           source_from_location)
+from remote_source import GoogleDriveSource, RemoteSource, source_from_location
 
 
 def job_context(state):
     binding = json.loads((state / 'job.json').read_text())
-    source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'),
-                                  allow_managed=saved_allow_managed(state))
+    source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'))
     excludes = Path(binding['exclusion_file'])
     backup.check_job_binding(
         state, source, binding['destination'], excludes,

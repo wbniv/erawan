@@ -77,7 +77,7 @@ class FakeKdeConnect:
         self.patches = [patch.dict(os.environ, {
             'ERAWAN_BUSCTL': str(FAKE_BUSCTL), 'FAKE_KDECONNECT_STATE': str(self.state),
             'FAKE_MOUNTINFO': str(self.mountinfo), 'FAKE_BUSCTL_LOG': str(self.log),
-            'ERAWAN_ADB': str(FAKE_ADB), 'ERAWAN_COORDINATOR_CLI': ''}),
+            'ERAWAN_ADB': str(FAKE_ADB)}),
             patch.object(kde, 'MOUNTINFO', self.mountinfo)]
 
     def write(self, value):
@@ -472,8 +472,7 @@ class PhoneDoctorTests(unittest.TestCase):
             root = Path(directory)
             (root / 'devices.txt').write_text('')
             with patch.dict(os.environ, {'ERAWAN_BUSCTL': '', 'ERAWAN_ADB': str(FAKE_ADB),
-                                         'FAKE_ADB_DEVICES': str(root / 'devices.txt'),
-                                         'ERAWAN_COORDINATOR_CLI': ''}), \
+                                         'FAKE_ADB_DEVICES': str(root / 'devices.txt')}), \
                  patch.object(adb_endpoint, 'SYSFS', root), redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(phone.main([]), 0)
         self.assertNotIn('KDE Connect', out.getvalue())
@@ -665,8 +664,7 @@ class StalledMountExitTests(unittest.TestCase):
                 'name': NAME, 'mount_point': str(fuse.point), 'mounted': True}}}))
             os.chmod(FAKE_BUSCTL, 0o755)
             env = dict(os.environ, ERAWAN_BUSCTL=str(FAKE_BUSCTL),
-                       FAKE_KDECONNECT_STATE=str(state), ERAWAN_ADB=str(self.root / 'no-adb'),
-                       ERAWAN_COORDINATOR_CLI='')
+                       FAKE_KDECONNECT_STATE=str(state), ERAWAN_ADB=str(self.root / 'no-adb'))
             started = time.monotonic()
             result = subprocess.run([str(ERAWAN), 'phone', 'list'], capture_output=True,
                                     text=True, env=env, timeout=60, stdin=subprocess.DEVNULL)
@@ -897,7 +895,6 @@ class KdeConnectJobTests(unittest.TestCase):
         for extra, message in ((['--delete-source-after-verify'], 'unavailable'),
                                (['--verify-mode', 'size'], 'SHA-256'),
                                (['--require-mount'], '--require-mount'),
-                               (['--allow-managed', 'X1'], 'adb://'),
                                (['--quarantine-days', '7'], '--quarantine-days')):
             with self.subTest(extra=extra):
                 code, errors = self.run_backup(*extra)

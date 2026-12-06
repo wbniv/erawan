@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import subprocess
 from dataclasses import dataclass
-from remote_source import RemoteSource, saved_allow_managed, source_from_location
+from remote_source import RemoteSource, source_from_location
 
 BIN_DIR = Path(__file__).resolve().parent
 if str(BIN_DIR) not in sys.path:
@@ -99,7 +99,7 @@ def snapshot(state, *, review_copied=False):
     assert_ready(state)
     status_path = state / 'status.json'
     status = json.loads(status_path.read_text())
-    source = source_from_location(status['source'], allow_managed=saved_allow_managed(state))
+    source = source_from_location(status['source'])
     if isinstance(source, RemoteSource):
         source.load_inventory(state)
     excludes = Path(status['exclusion_file'])
@@ -207,7 +207,7 @@ def main():
                   f'{percent:>6.0f}%  {bar(group.bytes, result.total_bytes, 20)}')
         return
     source_text = json.loads((state / 'status.json').read_text())['source']
-    source = source_from_location(source_text, allow_managed=saved_allow_managed(state))
+    source = source_from_location(source_text)
     shown = result.rows[:args.limit] if args.limit is not None else result.rows
 
     if not args.paths_only:

@@ -335,22 +335,10 @@ erawan directories browse adb://usb/storage/emulated/0
 | `offline` | adb sees the phone, but the phone does not answer. | Replug the cable, or switch USB debugging off and on. |
 | `busy` | The phone offers adb, but your adb server does not list it: another adb server holds its USB interface. | Nothing: Erawan never touches a phone that another adb server holds. |
 | `wifi` | Your adb server reaches the phone over Wi‑Fi. | Plug it in: Erawan copies from phones over USB only for now. |
-| `managed` | The device coordinator lists this phone (matched by serial), so it is hands-off: `phone list` shows "Managed by the coordinator" and Erawan never connects to it. | Nothing: the two tools stay separate. Use another phone, or name this one for a single job with `--allow-managed SERIAL` (below). |
 
 `erawan phone list --wait` returns as soon as a phone is ready on USB. It waits on adb's own `wait-for-usb-device` event, not on a timer; add `--timeout SECONDS` to give up and exit 1. `erawan phone list --json` prints the same list for scripts.
 
-**Phones the device coordinator manages.** If a device coordinator is installed, `phone list` asks its command line for its device list, read-only (`/opt/wf-device-coordinator/bin/chromecast devices`; set `ERAWAN_COORDINATOR_CLI` to another path, or to an empty value to skip the lookup). A phone whose serial is on that list is marked `managed`, gets no shell, pull or `backup plan` line, and an `adb://` location that names it (or `adb://usb` when it is the only phone ready) is refused with a message naming the coordinator, unless the job names that serial with `--allow-managed` (below). With no coordinator installed nothing changes. If the coordinator's command exists but fails or does not answer within 15 seconds, `phone list` prints a one-line note on standard error and marks nothing. The answer is reused for 60 seconds.
-
-**Letting one job use a managed phone.** `erawan backup run adb://3A131FDJG005WF/... DEST --allow-managed 3A131FDJG005WF` lets that job use that phone although the coordinator lists it. It is a deliberate, per-job override and nothing more:
-
-- The serial must match exactly (copy it from `erawan phone list`). There is no wildcard, and `usb`, `all`, an empty value, whitespace, control characters and `/` are refused. One serial per flag; repeat the flag for more phones.
-- It is saved in the job's `options.json`, so a resume, `backup plan --job NAME` and the other commands that read the job keep working without the flag. A later `--allow-managed` adds a serial to the saved ones; `--allow-managed off` removes them all, at once, even when the run is then refused because the phone is managed.
-- `adb://usb` counts an allowed managed phone as ready. If another phone is ready too, `adb://usb` is ambiguous as always: use `adb://SERIAL/...`.
-- `erawan phone list` ignores the override and keeps showing the phone as `managed`. Any job without the flag still refuses it.
-- `backup plan` prints one line, `ALLOW_MANAGED  SERIAL is managed by the device coordinator (ID); this job overrides that`. A serial that is not this job's phone, or that the coordinator does not list, is accepted without comment, and the plan marks it `unused`. The run also records the override in `runner.log`.
-- Only `backup run` and `backup plan` take the flag (not the wizard); the wizard resumes a saved job with its saved serials. Other sources refuse it.
-
-The override changes only whether Erawan may open the phone. It still only lists, hashes and reads, and still never runs `adb connect`.
+**Every phone is treated alike.** Erawan does not ask the device coordinator, or any other program, which phones it uses. Another program that holds a phone shows up as the state the phone is really in: `busy` when another adb server holds the USB interface, `firewall` for a KDE Connect phone that this computer's own firewall rejects (see below). It still only lists, hashes and reads, and never runs `adb connect`.
 
 **Paths.** `/sdcard` and `/storage/self/primary` are rewritten to `/storage/emulated/0`, because `/sdcard` is a symlink that the phone's `find` does not follow. A location with an empty, `.` or `..` component, or a control character, is refused, with the same rules and wording as `docker://`. File names with spaces, brackets and other punctuation are quoted safely.
 
@@ -444,7 +432,7 @@ erawan backup run "$SRC" /run/media/you/card/phone-downloads --job phone-downloa
 
 The restore preflight can't read extended attributes through the mount (`Operation not supported`), so it pauses the first run; the phone's shared storage keeps none, so `--accept-fidelity-loss` loses nothing. `--require-mount` stops the job if the mount goes away, rather than seeing an empty folder. This route verifies like any local source and doesn't remount on its own.
 
-**A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"* (a rule of that kind is what the `firewall` state in `phone list` looks for, when it knows the phone's address). From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works. The coordinator's hands‑off rule and `--allow-managed` apply to `adb://` only: KDE Connect doesn't share the adb connection the coordinator owns.
+**A phone managed by the device coordinator.** Releases of the chromecast-coordinator before 0.1.314 blocked every connection from this computer to a registered phone, so KDE Connect said *"paired device is not reachable"* (a rule of that kind is what the `firewall` state in `phone list` looks for, when it knows the phone's address). From 0.1.314 the coordinator blocks only adb's own ports, and KDE Connect works.
 
 #### Phone without an app (Quick Share)
 

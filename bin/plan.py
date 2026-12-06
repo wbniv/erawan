@@ -12,7 +12,7 @@ import sys
 import re
 import time
 from remote_source import (AdbSource, GoogleDriveSource, KdeConnectSource, PhoneSource,
-                           RemoteSource, saved_allow_managed, source_from_location)
+                           RemoteSource, source_from_location)
 import adb_endpoint
 import adb_transport
 import prices
@@ -367,21 +367,6 @@ def quarantine_moves(days, counts):
             'never mirrored, never moved']
 
 
-def allow_managed_lines(source, allowed):
-    """One line per --allow-managed serial: the override in force, or why it is unused."""
-    managed = adb_endpoint.coordinator_lookup()['devices']
-    for serial in allowed:
-        if serial == source.serial and serial in managed:
-            detail = (f'{serial} is managed by the device coordinator '
-                      f'({adb_endpoint.coordinator_label(managed[serial])}); '
-                      'this job overrides that')
-        elif serial == source.serial:
-            detail = f'{serial} unused: the device coordinator does not list this phone'
-        else:
-            detail = f'{serial} unused: this job copies from {source.serial}'
-        print(f'ALLOW_MANAGED\t{detail}', file=sys.stderr)
-
-
 def phone_lines(source, requested, result):
     """How a phone job reads, copies and verifies; the phone is never written."""
     details = adb_endpoint.phone_details(source.serial)
@@ -474,10 +459,6 @@ def main():
     parser.add_argument('--storage-class', metavar='CLASS',
                         help='preview an S3 storage class, STANDARD or STANDARD_IA, with the '
                              'Infrequent Access warnings; off for the remote\'s default')
-    parser.add_argument('--allow-managed', action='append', metavar='SERIAL',
-                        help='adb:// sources only: preview letting this job use the phone with '
-                             'exactly this serial although the device coordinator manages it; '
-                             'repeat for more phones; off drops the job\'s saved list')
     parser.add_argument('--allow-root-dest', action='store_true',
                         help='preview a local DEST on the system disk (the root filesystem), '
                              'as backup run --allow-root-dest allows it; prints ALLOW_ROOT_DEST')
@@ -503,18 +484,13 @@ def main():
         args.source, args.dest = args.paths
     try:
         state = None
-        allow_flags, allow_off = adb_endpoint.parse_allow_managed(args.allow_managed)
-        allowed = allow_flags
         if args.source is None and args.dest is None:
             state = BACKUP.resolve_state_dir(args.state_dir, args.job, auto_select=True)
             binding = json.loads((state / 'job.json').read_text())
             status_path = state / 'status.json'
             status = json.loads(status_path.read_text()) if status_path.exists() else {}
-            allowed = list(dict.fromkeys(
-                ([] if allow_off else list(saved_allow_managed(state))) + allow_flags))
             source = source_from_location(binding['source'],
-                                          drive_docs=args.drive_docs or binding.get('drive_docs'),
-                                          allow_managed=allowed)
+                                          drive_docs=args.drive_docs or binding.get('drive_docs'))
             destination = binding['destination']
             exclusions = Path(binding['exclusion_file'])
             options_path = state / 'options.json'
@@ -534,8 +510,7 @@ def main():
                                'storage_class', 'rsync_inplace', 'ssh_compress', 'drive_delete', 'checkers')
                               if options.get(key) is not None}
         elif args.source is not None and args.dest is not None:
-            source = source_from_location(args.source, drive_docs=args.drive_docs,
-                                          allow_managed=allowed)
+            source = source_from_location(args.source, drive_docs=args.drive_docs)
             destination = args.dest
             exclusions = args.exclude_file.expanduser().resolve() if args.exclude_file else Path('/dev/null')
             filters = {key: (BACKUP.parse_size(value) if key.endswith('size') else
@@ -558,8 +533,6 @@ def main():
             parser.error('Choose an existing --job/--state-dir, or provide SOURCE DEST')
         if args.drive_docs and not isinstance(source, GoogleDriveSource):
             parser.error('--drive-docs applies only to a Google Drive source')
-        if args.allow_managed and not isinstance(source, AdbSource):
-            parser.error('--allow-managed applies only to an Android phone (adb://) source')
         if args.allow_root_dest and not Path(destination).is_absolute():
             parser.error('--allow-root-dest applies only to a local destination (an absolute path)')
         # The job's own state, read only for what its job.json records about the
@@ -691,7 +664,6 @@ def main():
             print(f'ALLOW_ROOT_DEST\t{detail}', file=sys.stderr)
     if isinstance(source, AdbSource):
         phone_lines(source, args.source, result)
-        allow_managed_lines(source, allowed)
     elif isinstance(source, KdeConnectSource):
         kdeconnect_lines(source, result, verification_mode)
     if drive_dest.is_drive(destination):

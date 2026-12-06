@@ -25,7 +25,7 @@ from locations import (backend_type, destination_error, drive_read_only, drive_s
                        drive_shared_client, is_remote, parent as location_parent,
                        remote_metadata, shared_client_lines)
 from remote_source import GoogleDriveSource, RemoteSource
-from remote_source import saved_allow_managed, source_from_location
+from remote_source import source_from_location
 from docker_endpoint import binding as docker_binding, host_path as docker_host_path
 from docker_endpoint import is_docker, normalize as docker_normalize, split as split_docker
 import adb_endpoint
@@ -761,9 +761,7 @@ def confirm_drive_source(values, source):
 
 def wizard_source(values):
     """The job's source object, carrying the Drive document mode when it has one."""
-    return source_from_location(values['source'], drive_docs=values.get('drive_docs'),
-                                allow_managed=saved_allow_managed(values['state'])
-                                if values.get('state') else ())
+    return source_from_location(values['source'], drive_docs=values.get('drive_docs'))
 
 
 def phone_destination_ok(values):
@@ -1025,8 +1023,7 @@ def choose_resume(values):
         from catalog_revision import assert_ready
         assert_ready(state)
         binding = json.loads((state / 'job.json').read_text())
-        source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'),
-                                      allow_managed=saved_allow_managed(state))
+        source = source_from_location(binding['source'], drive_docs=binding.get('drive_docs'))
         dest = binding['destination']
         excludes = Path(binding['exclusion_file'])
         named = (bool(re.fullmatch(r'[A-Za-z0-9_-]+', state.name)) and
