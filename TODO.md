@@ -48,6 +48,7 @@ ranking work is not thrown away; re-check it when the item is unparked._
 
 ## Done
 
+- ✅ 2026‑12‑06 — [drop-coordinator-lookup] Erawan no longer reads the device coordinator: no `managed` state, no `adb://` refusal, no `--allow-managed`; saved jobs still run. See [plan](docs/plans/2026-12-02-android-phone-endpoints.md).
 - ✅ 2026‑12‑05 — [repo-public] The Erawan repository is public (MIT) and the indri.studio page says so, with the phone sources added (`02a4720`, v0.1.304).
 - ✅ 2026‑12‑04 — [once-disk-full] `phone receive --once` now ends with exit 4 when DEST is already below the 1 GiB floor (`97d8f4e`, `f333e93`). See [plan](docs/plans/2026-12-02-android-phone-endpoints.md).
 - ✅ 2026‑12‑04 — [receive-test-hang] The intermittent receive-test hang was the test reading the host's nearly full disk (`706a1e0`); free space is fixed and a hang now fails loudly.
