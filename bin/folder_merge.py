@@ -21,7 +21,13 @@ from folder_overlap import (CHUNK, Entry, FolderError, Inventory, full_path,
                             safe_relative, scan, validate_roots)
 from docker_endpoint import is_docker
 from s3_conditional import ConditionalStore, MAX_SINGLE_PUT
-from locations import remote_metadata, split_remote
+from locations import backend_type, remote_metadata, split_remote
+
+DRIVE_KEEP_BLOCKER = ('Google Drive cannot be a KEEP: conditional writes and version-bound '
+                      'deletes exist only for AWS S3 and Cloudflare R2')
+DRIVE_FROM_REMOVAL = ('Google Drive FROM is never removed: remote FROM removal needs a '
+                      'versioned AWS S3 bucket. Run --apply without '
+                      '--delete-sources-after-verify: {root}')
 
 
 def folded(path: str) -> str:
@@ -119,10 +125,12 @@ def build_plan(inventories: list[Inventory]) -> dict:
     copy_bytes = sum(action['size'] for action in actions if action['status'] == 'new'
                      and action['kind'] == 'file')
     conditional_keep = False
+    keep_type = ''
     if is_remote(keep.root):
         name, tail = split_remote(keep.root)
         settings = remote_metadata(name)
-        conditional_keep = (settings.get('type', '').lower() == 's3' and
+        keep_type = settings.get('type', '').lower()
+        conditional_keep = (keep_type == 's3' and
                             settings.get('provider', '').lower() in ('aws', 'cloudflare') and
                             '/' in tail and bool(tail.partition('/')[2]))
     return {'version': 1, 'keep': keep.root,
@@ -133,7 +141,8 @@ def build_plan(inventories: list[Inventory]) -> dict:
             'conflicts': sum(a['status'] == 'conflict' for a in actions),
             'verification': 'full SHA-256 of source and retained KEEP content',
             'apply_supported': conditional_keep or not (is_remote(keep.root) or is_docker(keep.root)),
-            'remote_keep_blocker': ('Conditional publication is unavailable for this remote KEEP'
+            'remote_keep_blocker': (DRIVE_KEEP_BLOCKER if keep_type == 'drive' else
+                                    'Conditional publication is unavailable for this remote KEEP'
                                     if is_remote(keep.root) and not conditional_keep else
                                     'Atomic no-clobber creation is unavailable for a Docker KEEP'
                                     if is_docker(keep.root) else None)}
@@ -963,6 +972,13 @@ def apply_plan(inventories: list[Inventory], plan: dict, *,
     keep = inventories[0].root
     if is_docker(keep):
         raise FolderError('Applying to this KEEP is disabled: atomic no-clobber creation is unavailable')
+    # Refuse Drive before any copy, journal or rclone write, not after the copies.
+    if is_remote(keep) and backend_type(keep) == 'drive':
+        raise FolderError(DRIVE_KEEP_BLOCKER)
+    if delete_sources:
+        for source in inventories[1:]:
+            if is_remote(source.root) and backend_type(source.root) == 'drive':
+                raise FolderError(DRIVE_FROM_REMOVAL.format(root=source.root))
     remote_store = ConditionalStore(keep) if is_remote(keep) else None
     if remote_store is not None:
         _check_object_store_aliases(remote_store, inventories)

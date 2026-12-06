@@ -504,7 +504,11 @@ KEEP needs complete verification and stable identity. Versioned AWS S3 FROM
 deletion removes only the exact verified current object versions and requires
 --accept-metadata-loss. Older S3 versions and newer concurrent versions remain.
 R2, other remote FROM backends, Docker FROM, and local FROM removal into object
-storage remain blocked. --journal selects a durable event journal outside the
+storage remain blocked. A Google Drive FROM with --delete-sources-after-verify,
+and --apply to a Google Drive KEEP, are refused before anything is copied. A
+Drive root in compare or consolidate is listed without shortcuts and stops,
+naming the file, at a Google document or at two files of one name.
+--journal selects a durable event journal outside the
 selected roots. Rerun the same command after interrupted local per-entry
 removal. --recover-journal rechecks retained content and completes an
 interrupted local root-removal record or AWS version deletion.

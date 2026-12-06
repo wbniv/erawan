@@ -606,5 +606,137 @@ else:
             self.assertIn(report['rows'][0]['sha256']['0'], '\n'.join(shown))
 
 
+FAKE_DRIVE_RCLONE = '''#!/usr/bin/env python3
+"""A read-only Google Drive remote: lists, stats and reads; any other verb fails."""
+import json
+import os
+import sys
+arguments = sys.argv[1:]
+with open(os.environ['FAKE_LOG'], 'a') as log:
+    log.write(json.dumps(arguments) + '\\n')
+records = json.load(open(os.environ['FAKE_LISTING']))
+if arguments[:2] == ['config', 'show']:
+    print(f'[{arguments[2]}]\\ntype = drive\\nscope = drive.readonly')
+elif arguments[0] == 'lsjson':
+    shown = [r for r in records
+             if not (r.get('shortcut') and '--drive-skip-shortcuts' in arguments)]
+    if '--stat' in arguments:
+        match = next(r for r in shown if arguments[-1].endswith('/' + r['Path']))
+        print(json.dumps(match))
+    else:
+        print(json.dumps(shown))
+elif arguments[0] == 'cat':
+    match = next(r for r in records if arguments[-1].endswith('/' + r['Path']))
+    sys.stdout.write(match['content'])
+else:
+    sys.stderr.write('insufficientPermissions\\n')
+    raise SystemExit(3)
+'''
+
+
+def drive_record(path, content=None, *, size=None, shortcut=False, directory=False):
+    record = {'Path': path, 'IsDir': directory, 'ModTime': '2026-12-06T00:00:00Z',
+              'ID': 'id-' + path, 'Size': 0 if directory else len(content or '')}
+    if size is not None:
+        record['Size'] = size
+    if content is not None:
+        record['content'] = content
+    if shortcut:
+        record['shortcut'] = True
+    return record
+
+
+class DriveRootTests(unittest.TestCase):
+    """Drive roots in directories compare and consolidate (2026-12-06 live run)."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        tools = self.root / 'tools'
+        tools.mkdir()
+        fake = tools / 'rclone'
+        fake.write_text(FAKE_DRIVE_RCLONE)
+        fake.chmod(0o755)
+        self.listing = self.root / 'listing.json'
+        self.log = self.root / 'rclone.log'
+        self.log.write_text('')
+        patcher = mock.patch.dict(os.environ, {
+            'PATH': str(tools) + os.pathsep + os.environ['PATH'],
+            'FAKE_LISTING': str(self.listing), 'FAKE_LOG': str(self.log)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.directory.cleanup)
+
+    def serve(self, *records):
+        self.listing.write_text(json.dumps(list(records)))
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def assert_read_only(self):
+        verbs = {call[0] if call[0] != 'config' else ' '.join(call[:2]) for call in self.calls()}
+        self.assertLessEqual(verbs, {'lsjson', 'cat', 'config show'})
+
+    def test_drive_root_skips_shortcuts_so_nothing_outside_is_read(self):
+        self.serve(drive_record('hello.txt', 'hello drive\n'),
+                   drive_record('link-to-outside', 'outside the fixture\n', shortcut=True))
+        inv = folder_overlap.inventory('drv:erawan-fixture')
+        self.assertEqual(sorted(inv.entries), ['hello.txt'])
+        listing = next(call for call in self.calls() if call[0] == 'lsjson')
+        self.assertIn('--drive-skip-shortcuts', listing)
+
+    def test_drive_repeated_name_is_refused_with_a_drive_message(self):
+        self.serve(drive_record('dupes/same.txt', 'first copy, different content\n'),
+                   drive_record('dupes/same.txt', 'second one\n'))
+        with self.assertRaisesRegex(folder_overlap.FolderError,
+                                    "several files named 'dupes/same.txt'; rename them"):
+            folder_overlap.inventory('drv:erawan-fixture')
+
+    def test_drive_google_document_is_refused_with_a_drive_message(self):
+        self.serve(drive_record('docs/Budget.xlsx', size=-1))
+        with self.assertRaisesRegex(folder_overlap.FolderError,
+                                    "'docs/Budget.xlsx' is a Google document.*--drive-docs export"):
+            folder_overlap.inventory('drv:erawan-fixture')
+
+    def test_drive_from_into_local_keep_copies_and_verifies(self):
+        keep = self.root / 'keep'
+        keep.mkdir()
+        self.serve(drive_record('hello.txt', 'hello drive\n'),
+                   drive_record('link-to-outside', 'outside the fixture\n', shortcut=True))
+        inventories, plan = folder_merge.plan_from_roots(str(keep), ['drv:erawan-fixture'])
+        result = folder_merge.apply_plan(inventories, plan, journal_path=self.root / 'j.json')
+        self.assertEqual(result['blockers'], [])
+        self.assertEqual(sorted(p.name for p in keep.iterdir()), ['hello.txt'])
+        self.assertEqual((keep / 'hello.txt').read_text(), 'hello drive\n')
+        self.assert_read_only()
+
+    def test_drive_from_removal_is_refused_before_any_copy(self):
+        keep = self.root / 'keep'
+        keep.mkdir()
+        self.serve(drive_record('hello.txt', 'hello drive\n'))
+        inventories, plan = folder_merge.plan_from_roots(str(keep), ['drv:erawan-fixture'])
+        with self.assertRaisesRegex(folder_overlap.FolderError,
+                                    'Google Drive FROM is never removed'):
+            folder_merge.apply_plan(inventories, plan, journal_path=self.root / 'j.json',
+                                    delete_sources=True, accept_metadata_loss=True)
+        self.assertEqual(list(keep.iterdir()), [])
+        self.assertFalse((self.root / 'j.json').exists())
+        self.assert_read_only()
+
+    def test_drive_keep_is_blocked_in_the_plan_and_refused_on_apply(self):
+        source = self.root / 'source'
+        source.mkdir()
+        (source / 'new.txt').write_text('local only\n')
+        self.serve(drive_record('hello.txt', 'hello drive\n'))
+        inventories, plan = folder_merge.plan_from_roots('drv:erawan-fixture/keep',
+                                                         [str(source)])
+        self.assertFalse(plan['apply_supported'])
+        self.assertEqual(plan['remote_keep_blocker'], folder_merge.DRIVE_KEEP_BLOCKER)
+        with self.assertRaisesRegex(folder_overlap.FolderError, 'Google Drive cannot be a KEEP'):
+            folder_merge.apply_plan(inventories, plan, journal_path=self.root / 'j.json')
+        self.assertFalse((self.root / 'j.json').exists())
+        self.assert_read_only()
+
+
 if __name__ == '__main__':
     unittest.main()

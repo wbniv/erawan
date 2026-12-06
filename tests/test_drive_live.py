@@ -203,6 +203,32 @@ class DriveMeasurementTests(unittest.TestCase):
             self.fail(f'the write probe succeeded: delete {probe} from the Drive by hand')
         self.assertNotEqual(touched.returncode, 0)
 
+    def test_directories_roots_refuse_drive_traps(self):
+        """2026-12-06: compare/consolidate name the Drive trap that stops them."""
+        import folder_overlap
+        with self.assertRaisesRegex(folder_overlap.FolderError, 'several files named'):
+            folder_overlap.inventory(f'{REMOTE}:{FIXTURE}/dupes')
+        with self.assertRaisesRegex(folder_overlap.FolderError, 'is a Google document'):
+            folder_overlap.inventory(f'{REMOTE}:{FIXTURE}/docs')
+        with self.assertRaisesRegex(folder_overlap.FolderError, 'empty or missing'):
+            folder_overlap.inventory(f'{REMOTE}:{FIXTURE}/shortcuts')  # shortcuts skipped
+
+    def test_directories_consolidate_drive_from_into_local_keep(self):
+        """2026-12-06: a clean Drive folder consolidates into a local KEEP, read-only."""
+        import folder_merge
+        keep = self.root / 'consolidate-keep'
+        keep.mkdir()
+        inventories, plan = folder_merge.plan_from_roots(str(keep), [f'{REMOTE}:{FIXTURE}/regular'])
+        with self.assertRaisesRegex(folder_merge.FolderError, 'Google Drive FROM is never removed'):
+            folder_merge.apply_plan(inventories, plan, journal_path=self.root / 'refused.json',
+                                    delete_sources=True, accept_metadata_loss=True)
+        result = folder_merge.apply_plan(inventories, plan,
+                                         journal_path=self.root / 'consolidate.json')
+        observed('directories consolidate', {k: result[k] for k in ('copied', 'verified')})
+        self.assertEqual(result['blockers'], [])
+        self.assertEqual((keep / 'hello.txt').read_bytes(), b'hello drive\n')
+        self.assertTrue((keep / 'nested' / 'deep.txt').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

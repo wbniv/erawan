@@ -1050,6 +1050,21 @@ The default is HTML. Each invocation creates a new private mode-0600 file beside
 
 The wizard's consolidation route reviews the same plan and prints shell-quoted apply and later HTML/JSON report commands. It does not start a consolidation or generate a report itself.
 
+### Drive roots in directories and duplicates commands
+
+A Google Drive folder (an rclone `drive` remote) can be a root in `directories compare` and a FROM root in `directories consolidate`. Erawan only reads it, so a read-only remote (`drive.readonly`) is enough. Tested on 2026‑12‑06 against the Drive test fixture.
+
+| Use | What happens |
+|---|---|
+| `directories compare` with a Drive root and a local root, or two different Drive folders | Works. Files are hashed with full SHA-256 after reading them from Drive. |
+| `directories consolidate --from REMOTE:FOLDER --keep LOCAL --apply` | Works. Files are copied into the local KEEP and verified; nothing on Drive changes. |
+| `--delete-sources-after-verify` with a Drive FROM | Refused before anything is copied: `Google Drive FROM is never removed`. Run `--apply` without it and delete in Drive yourself. |
+| Drive as `--keep` | The plan shows `Apply blocked: Google Drive cannot be a KEEP`, and `--apply` is refused before any write. |
+| `directories duplicates` with a Drive root | Refused: the duplicate scan reads local roots only. |
+| A folder holding two files of the same name | Refused, naming the file. Rename one in Drive, then run again. |
+| A folder holding a Google Doc, Sheet or Slides file | Refused, naming the document: it has no fixed size or checksum. Pick a folder without one, or copy it with `erawan backup run --drive-docs export`. |
+| Shortcuts | Skipped, as in backups, so nothing outside the chosen folder is read. A folder that holds only shortcuts counts as empty. |
+
 ## Find duplicate files
 
 `erawan directories duplicates` looks for files with identical content anywhere under the local directories you name, not only at matching paths across a pair of roots. The scan is read-only: it never deletes, moves or links anything. A reviewed report can then link or delete marked copies, as described in [Link reviewed copies](#link-reviewed-copies). Name at least one root; a whole disk is scanned only when you name `/` yourself.

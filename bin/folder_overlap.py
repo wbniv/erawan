@@ -267,8 +267,22 @@ def _rclone(argv: list[str], *, capture: bool = True) -> subprocess.CompletedPro
         raise FolderError(f'Could not run rclone: {exc}') from exc
 
 
+DRIVE_DUPLICATE = ('Google Drive folder holds several files named {path!r}; rename them in '
+                   'Drive and run again (Erawan never writes to a Drive root)')
+DRIVE_DOCUMENT = ('{path!r} is a Google document (Docs, Sheets or Slides): it has no fixed '
+                  'size or checksum, so it cannot be compared or consolidated. Choose a '
+                  'folder without Google documents, or copy it with erawan backup run '
+                  '--drive-docs export')
+
+
 def inventory_remote(root: str) -> Inventory:
+    from remote_source import GoogleDriveSource
+    drive = backend_type(root) == 'drive'
     command = ['rclone', 'lsjson', '--recursive', '--no-mimetype', root]
+    if drive:
+        # A shortcut can point outside the chosen folder; the Drive source plan skips
+        # them everywhere, and so does a directories root.
+        command[2:2] = GoogleDriveSource.SKIP_SHORTCUTS
     with tempfile.TemporaryFile() as errors:
         try:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
@@ -281,9 +295,13 @@ def inventory_remote(root: str) -> Inventory:
             for record in iter_json_array(process.stdout):
                 relative = safe_relative(record.get('Path', ''))
                 if relative in entries:
-                    raise FolderError(f'Remote returned a repeated path: {relative!r}')
+                    raise FolderError(DRIVE_DUPLICATE.format(path=relative) if drive else
+                                      f'Remote returned a repeated path: {relative!r}')
                 kind = 'directory' if record.get('IsDir') else 'file'
                 size = record.get('Size', 0)
+                if (drive and kind == 'file' and isinstance(size, int) and
+                        GoogleDriveSource.is_document(size)):
+                    raise FolderError(DRIVE_DOCUMENT.format(path=relative))
                 if kind == 'file' and (not isinstance(size, int) or size < 0):
                     raise FolderError(f'Remote object has no valid size: {relative!r}')
                 entries[relative] = Entry(relative, kind, size if kind == 'file' else 0,

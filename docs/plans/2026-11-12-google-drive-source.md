@@ -644,3 +644,170 @@ flowchart TD
 
     **NOT RUN.** The caution rests on rclone's guide ("any grants will expire after a week"); a week-long live check is not practical here. The client used in step 8 was published (**In production**) on 2026‑11‑13, so it does not exercise this case.
 
+## Drive roots in compare, duplicates and consolidate (2026‑12‑06)
+
+Closes the out-of-scope line "Drive in `directories compare`, `duplicates` and `consolidate`". Run on rclone 1.75.1 against `erawan-test-drive:erawan-fixture` (scope `drive.readonly`), and nothing outside it. Every write went to a scratch folder `S=/dev/shm/erawan-drive-roots.3PmARH` with `XDG_STATE_HOME=$S/state`. The local copy of the fixture was made read-only from Drive:
+
+```text
+$ rclone copy --drive-skip-shortcuts erawan-test-drive:erawan-fixture $S/local-fixture
+NOTICE: dupes/same.txt: Duplicate object found in source - ignoring
+copy rc=0
+docs/Budget.xlsx 5251 · docs/Notes.docx 6852 · dupes/same.txt 31 · regular/hello.txt 12 · regular/nested/deep.txt 24
+```
+
+**Found and fixed** (regression tests `DriveRootTests` in `tests/test_folder_overlap.py`, which fake a read-only Drive `rclone`; live tests `test_directories_*` in `tests/test_drive_live.py`):
+
+1. **Shortcuts were followed.** The directories inventory listed without `--drive-skip-shortcuts`, so `shortcuts/link-to-outside` was a 20-byte file of the root. A content pass or a consolidate would have read `erawan-outside/outside.txt` through it and copied it into KEEP. Measured with a listing-only run, so nothing outside the fixture was read:
+
+    ```text
+    $ erawan directories compare --text --no-content-matches erawan-test-drive:erawan-fixture/shortcuts $S/empty-local
+    A  erawan-test-drive:erawan-fixture/shortcuts
+       2 files · 32 B · verified in another selected root: 0.0% files, 0.0% bytes
+    only              A        "link-to-hello"
+    only              A        "link-to-outside"
+    ```
+
+    Now a Drive root lists with `GoogleDriveSource.SKIP_SHORTCUTS`, like a backup job.
+2. **Messages did not name the Drive cause.** Duplicate names gave `Remote returned a repeated path`, Google documents `Remote object has no valid size`, a Drive KEEP `Conditional publication is unavailable for this remote KEEP`. Each now says what it is and what to do.
+3. **FROM removal was refused late and with the wrong reason.** `--apply --delete-sources-after-verify` with a Drive FROM copied first, then reported `BLOCKED FROM 1 ".": Conditional publication supports configured AWS S3 or Cloudflare R2 only` (exit 1). Nothing on Drive was asked to change: `_delete_aws_source` stopped in `ConditionalStore` before any rclone write. It is now refused before the journal and any copy.
+
+**Results after the fix** (output trimmed):
+
+1. `directories compare`, Drive against the local copy of the whole fixture.
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture $S/local-fixture
+    compare: Google Drive folder holds several files named 'dupes/same.txt'; rename them in Drive and run again (Erawan never writes to a Drive root)
+    rc=1
+    ```
+
+    **REFUSED**, correctly: two files share one path, so either could be the one compared. Before the fix: `compare: Remote returned a repeated path: 'dupes/same.txt'`.
+
+2. `directories compare`, Drive against Drive on the same fixture.
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture erawan-test-drive:erawan-fixture
+    compare: The same location was selected more than once
+    rc=1
+    ```
+
+    **REFUSED**, correctly (unchanged). Two different Drive folders do compare:
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture/regular erawan-test-drive:erawan-fixture/regular/nested
+    Nested selections: A/B
+    Relative paths: 4 only
+    only              B        "deep.txt"
+    only              A        "hello.txt"
+    rc=0
+    ```
+
+    **PASS**.
+
+3. `directories compare`, a clean Drive folder against its local copy.
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture/regular $S/local-fixture/regular
+    A  erawan-test-drive:erawan-fixture/regular
+       2 files · 36 B · verified in another selected root: 100.0% files, 100.0% bytes
+    Relative paths: 1 directory, 2 identical
+    identical         A,B      "hello.txt"
+    identical         A,B      "nested/deep.txt"
+    rc=0
+    ```
+
+    **PASS**. Drive lists no MD5 unless asked, and compare does not use one: equality is full SHA-256 over `rclone cat`.
+
+4. `directories compare`, Google documents.
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture/docs $S/local-fixture/docs
+    compare: 'Budget.xlsx' is a Google document (Docs, Sheets or Slides): it has no fixed size or checksum, so it cannot be compared or consolidated. Choose a folder without Google documents, or copy it with erawan backup run --drive-docs export
+    rc=1
+    ```
+
+    **REFUSED**, correctly: an export differs on every download (M‑6). Before the fix: `compare: Remote object has no valid size: 'Budget.xlsx'`.
+
+5. `directories compare`, shortcuts.
+
+    ```text
+    $ erawan directories compare --text erawan-test-drive:erawan-fixture/shortcuts $S/local-fixture
+    compare: Remote prefix is empty or missing; cannot establish its identity: erawan-test-drive:erawan-fixture/shortcuts
+    rc=1
+    ```
+
+    **PASS**: both shortcuts are skipped, so a folder of shortcuts only is empty.
+
+6. `directories duplicates` on the Drive fixture.
+
+    ```text
+    $ erawan directories duplicates --text erawan-test-drive:erawan-fixture
+    duplicates: Remote and Docker roots are not supported by the duplicate scan: erawan-test-drive:erawan-fixture
+    rc=1
+    ```
+
+    **REFUSED**, correctly (unchanged): the scan is local by design. Repeated Drive paths in a Drive *destination* are `erawan backup duplicates`; repeated names in a Drive source are reported by `backup run` in `source-omitted.json`.
+
+7. `directories consolidate`, Drive FROM with duplicates and documents.
+
+    ```text
+    $ erawan directories consolidate --text --keep $S/keep2 --from erawan-test-drive:erawan-fixture
+    merge: Google Drive folder holds several files named 'dupes/same.txt'; rename them in Drive and run again (Erawan never writes to a Drive root)
+    rc=1
+    ```
+
+    **REFUSED**, correctly.
+
+8. `directories consolidate`, clean Drive FROM into a local KEEP: plan, then `--apply`.
+
+    ```text
+    $ erawan directories consolidate --text --keep $S/keep2 --from erawan-test-drive:erawan-fixture/regular --apply
+    new        FROM 1 "hello.txt" → "hello.txt" (copy into a missing KEEP path)
+    directory  FROM 1 "nested" → "nested" (create directory in KEEP)
+    new        FROM 1 "nested/deep.txt" → "nested/deep.txt" (copy into a missing KEEP path)
+    Applied: 2 copied, 3 verified, 0 removed
+    rc=0
+    $ rclone lsf -R erawan-test-drive:erawan-fixture/regular
+    nested/
+    hello.txt
+    nested/deep.txt
+    ```
+
+    **PASS**. KEEP holds `hello.txt` with the same SHA-256 as the Drive copy (`b05e264b…d4d7`); the Drive folder is unchanged.
+
+9. `directories consolidate`, Drive FROM with `--delete-sources-after-verify`.
+
+    ```text
+    $ erawan directories consolidate --text --keep $S/keep2 --from erawan-test-drive:erawan-fixture/regular --apply --delete-sources-after-verify
+    merge: Google Drive FROM is never removed: remote FROM removal needs a versioned AWS S3 bucket. Run --apply without --delete-sources-after-verify: erawan-test-drive:erawan-fixture/regular
+    rc=1
+    $ ls -A $S/keep2
+    (empty)
+    ```
+
+    **REFUSED** before any copy or journal, correctly. Drive was never asked to write.
+
+10. `directories consolidate`, Drive as KEEP: plan only.
+
+    ```text
+    $ erawan directories consolidate --text --keep erawan-test-drive:erawan-fixture/regular --from $S/local-fixture/regular
+    3 already in KEEP · 0 supplied by another FROM · 0 new · 0 keep-both · 0 directories · 0 conflicts
+    Apply blocked: Google Drive cannot be a KEEP: conditional writes and version-bound deletes exist only for AWS S3 and Cloudflare R2
+    Read-only plan. Add --apply to copy and verify.
+    rc=0
+    ```
+
+    **REFUSED** (blocked in the plan). `--apply` with a Drive KEEP was **NOT RUN** live: there is no writable Drive test remote, and Drive must not be asked to write. By reading the code, `apply_plan` now raises `DRIVE_KEEP_BLOCKER` as its first remote check, before `ConditionalStore`, the journal or any rclone call; before the fix `ConditionalStore` raised (`Conditional publication supports configured AWS S3 or Cloudflare R2 only`, or `Object-store KEEP needs a bucket and dedicated prefix` for a top-level folder), also before any write. The fake-rclone test `test_drive_keep_is_blocked_in_the_plan_and_refused_on_apply` checks that only `lsjson`, `cat` and `config show` are ever run.
+
+11. Live tests behind the gate:
+
+    ```text
+    $ ERAWAN_TEST_DRIVE_REMOTE=erawan-test-drive python3 -m pytest -q -s tests/test_drive_live.py -k directories
+    directories consolidate: {'copied': 2, 'verified': 3}
+    2 passed, 7 deselected in 57.71s
+    ```
+
+    **PASS**. Only `-k directories` was run: `test_m3` lists the Drive root, outside the fixture.
+
+**Left open:** a folder that holds any Google document, or any repeated name, refuses as a whole. Skipping them and listing them as omitted, as `backup run` does, would make compare coverage and a consolidate plan silently partial; choosing that is a design decision for a later plan.
+
