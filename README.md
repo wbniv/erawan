@@ -211,6 +211,8 @@ Verification runs automatically after the final copy and exclusion cleanup. `--v
 
 Run `python3 -m pytest -q tests` from the checkout. Live cloud and SFTP tests require explicit opt-in; see the test modules for their environment variables.
 
+For the disposable R2 storage-class check, explicitly set `ERAWAN_TEST_R2_STORAGE_CLASS_REMOTE` to a configured, account-scoped Cloudflare R2 Admin Read & Write remote, then run `python3 -m pytest -q -s tests/test_storage_class_live.py`. It creates a new bucket for generated files and deletes that bucket afterward; it never adopts an existing bucket. The check covers Standard, Infrequent Access, the unset default, saved-class resume and `off`. Without the environment variable it is skipped. See the [storage-class verification plan](docs/plans/2026-11-14-s3-storage-class.md#verification-record--2026-12-06).
+
 Erawan was previously developed under the provisional name Keepspan (Visual Sync) in a home workspace. This repository begins with a fresh, project-only history. Screenshots and historical measurements may show the former name. Existing saved jobs and remote quarantine folders are not migrated by this rename; retain the prior tool when managing those artifacts.
 
 This project is independent of [dgorley/erawan](https://github.com/dgorley/erawan), a separate PostgreSQL backup-verification project.
